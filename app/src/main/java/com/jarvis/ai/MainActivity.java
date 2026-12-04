@@ -43,6 +43,13 @@ public class MainActivity extends Activity implements JarvisEngine.EngineListene
     private TextView logText;
     private ScrollView logScroll;
     private boolean isListening = false;
+    private boolean enrollingVoice = false;
+    private int enrollCount = 0;
+    private float enrollAvgSum = 0f;
+    private float enrollMaxSum = 0f;
+    private float curSumRms = 0f;
+    private float curMaxRms = 0f;
+    private int curSamples = 0;
     private SharedPreferences prefs;
 
     @Override
@@ -154,7 +161,7 @@ public class MainActivity extends Activity implements JarvisEngine.EngineListene
         logScroll.setPadding(dp(16), dp(14), dp(16), dp(14));
 
         logText = new TextView(this);
-        logText.setText("J.A.R.V.I.S.: Smart Tenglish Engine ready Sir!\nTry: \"Mummy ki hi ani msg chey\", \"Ravi ki call chey\", \"Torch on\"\n");
+        logText.setText("J.A.R.V.I.S.: System ready, Sir.\n");
         logText.setTextColor(Color.parseColor("#E0F7FA"));
         logText.setTextSize(14);
         logText.setTypeface(Typeface.SANS_SERIF);
@@ -205,6 +212,32 @@ public class MainActivity extends Activity implements JarvisEngine.EngineListene
         }
     }
 
+    private void startVoiceEnrollment() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestNeededPermissions();
+            return;
+        }
+        enrollingVoice = true;
+        enrollCount = 0;
+        enrollAvgSum = 0f;
+        enrollMaxSum = 0f;
+        promptNextEnrollmentSample();
+    }
+
+    private void promptNextEnrollmentSample() {
+        curSumRms = 0f;
+        curMaxRms = 0f;
+        curSamples = 0;
+        int step = enrollCount + 1;
+        statusText.setText("ENROLL VOICE (" + step + "/3): SAY 'JARVIS'");
+        Toast.makeText(this, "Say 'Jarvis' (" + step + " of 3)", Toast.LENGTH_SHORT).show();
+
+        Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US");
+        speechRecognizer.startListening(intent);
+    }
+
     private void initSpeechRecognizer() {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) return;
         speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
@@ -212,25 +245,61 @@ public class MainActivity extends Activity implements JarvisEngine.EngineListene
             @Override public void onReadyForSpeech(Bundle params) {
                 isListening = true;
                 reactorView.setActive(true);
-                statusText.setText("VINTUNNA, SIR...");
+                if (!enrollingVoice) statusText.setText("LISTENING, SIR...");
             }
-            @Override public void onBeginningOfSpeech() {}
+            @Override public void onBeginningOfSpeech() {
+                curSumRms = 0f;
+                curMaxRms = 0f;
+                curSamples = 0;
+            }
             @Override public void onRmsChanged(float rmsdB) {
+                if (rmsdB > -1f) {
+                    float norm = Math.max(0f, rmsdB + 2f);
+                    curSumRms += norm;
+                    if (norm > curMaxRms) curMaxRms = norm;
+                    curSamples++;
+                }
                 reactorView.setPulse(Math.max(0f, rmsdB / 10f));
             }
             @Override public void onBufferReceived(byte[] buffer) {}
             @Override public void onEndOfSpeech() {
                 isListening = false;
                 reactorView.setActive(false);
-                statusText.setText("PROCESSING...");
+                if (!enrollingVoice) statusText.setText("PROCESSING...");
             }
             @Override public void onError(int error) {
                 isListening = false;
                 reactorView.setActive(false);
-                statusText.setText("STANDBY (ERR " + error + ") • TAP TO SPEAK");
+                if (enrollingVoice) {
+                    enrollingVoice = false;
+                    statusText.setText("VOICE ENROLLMENT CANCELLED");
+                } else {
+                    statusText.setText("STANDBY (ERR " + error + ") • TAP TO SPEAK");
+                }
             }
             @Override public void onResults(Bundle results) {
                 isListening = false;
+                reactorView.setActive(false);
+                if (enrollingVoice) {
+                    if (curSamples >= 2) {
+                        enrollAvgSum += (curSumRms / curSamples);
+                        enrollMaxSum += curMaxRms;
+                        enrollCount++;
+                    }
+                    if (enrollCount < 3) {
+                        promptNextEnrollmentSample();
+                    } else {
+                        enrollingVoice = false;
+                        prefs.edit()
+                                .putBoolean("voice_lock_enabled", true)
+                                .putFloat("voice_ref_avg", enrollAvgSum / 3f)
+                                .putFloat("voice_ref_max", enrollMaxSum / 3f)
+                                .apply();
+                        statusText.setText("VOICE LOCK ACTIVE • SYSTEM ONLINE");
+                        engine.speak("Voice lock saved, Sir.");
+                    }
+                    return;
+                }
                 ArrayList<String> matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                 if (matches != null && !matches.isEmpty()) {
                     engine.processCommand(matches.get(0));
@@ -256,7 +325,7 @@ public class MainActivity extends Activity implements JarvisEngine.EngineListene
         } else {
             Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN");
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US");
             speechRecognizer.startListening(intent);
         }
     }
@@ -270,6 +339,26 @@ public class MainActivity extends Activity implements JarvisEngine.EngineListene
         keyInput.setHint("Paste Gemini API Key (optional)");
         keyInput.setText(prefs.getString("gemini_api_key", ""));
         layout.addView(keyInput);
+
+        TextView enrollBtn = new TextView(this);
+        boolean locked = prefs.getBoolean("voice_lock_enabled", false);
+        enrollBtn.setText(locked ? "Voice Lock: ON (Tap to Re-Train)" : "Enroll My Voice (Voice Lock)");
+        enrollBtn.setTextColor(Color.parseColor("#00838F"));
+        enrollBtn.setPadding(0, dp(14), 0, dp(6));
+        enrollBtn.setOnClickListener(v -> startVoiceEnrollment());
+        layout.addView(enrollBtn);
+
+        if (locked) {
+            TextView clearBtn = new TextView(this);
+            clearBtn.setText("Disable Voice Lock");
+            clearBtn.setTextColor(Color.parseColor("#C62828"));
+            clearBtn.setPadding(0, dp(6), 0, dp(6));
+            clearBtn.setOnClickListener(v -> {
+                prefs.edit().putBoolean("voice_lock_enabled", false).apply();
+                Toast.makeText(this, "Voice Lock Disabled", Toast.LENGTH_SHORT).show();
+            });
+            layout.addView(clearBtn);
+        }
 
         new AlertDialog.Builder(this)
                 .setTitle("J.A.R.V.I.S. Setup")
