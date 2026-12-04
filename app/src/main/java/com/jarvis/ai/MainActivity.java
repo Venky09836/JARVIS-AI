@@ -435,11 +435,24 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                     os.write(body.toString().getBytes("UTF-8"));
                 }
 
-                BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream()));
+                                int code = conn.getResponseCode();
+                BufferedReader br = new BufferedReader(new InputStreamReader(
+                        code >= 200 && code < 300 ? conn.getInputStream() : conn.getErrorStream()));
                 StringBuilder sb = new StringBuilder();
                 String line;
                 while ((line = br.readLine()) != null) sb.append(line);
                 br.close();
+
+                if (code < 200 || code >= 300) {
+                    String err = "HTTP " + code + ": " + sb.toString();
+                    mainHandler.post(() -> {
+                        statusText.setText("SYSTEM ONLINE • TAP CORE TO SPEAK");
+                        appendLog("ERROR", err);
+                        speak("Server error " + code + ", Sir.");
+                    });
+                    return;
+                }
+
 
                 JSONObject res = new JSONObject(sb.toString());
                 String reply = res.getJSONArray("candidates")
