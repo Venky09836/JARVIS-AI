@@ -126,12 +126,12 @@ public class JarvisEngine implements TextToSpeech.OnInitListener {
             return;
         }
 
-        // Instant Offline Controls
-        if (cmd.contains("scroll down") || cmd.equals("next") || cmd.contains("swipe up")) {
+        // Offline Scroll & Click controls
+        if (cmd.contains("scroll down") || cmd.equals("next") || cmd.contains("swipe up") || cmd.contains("kindhaki")) {
             performScroll(true);
             return;
         }
-        if (cmd.contains("scroll up") || cmd.equals("previous") || cmd.contains("swipe down")) {
+        if (cmd.contains("scroll up") || cmd.equals("previous") || cmd.contains("swipe down") || cmd.contains("paiki")) {
             performScroll(false);
             return;
         }
@@ -166,12 +166,13 @@ public class JarvisEngine implements TextToSpeech.OnInitListener {
             }
         }
 
-        if (cmd.contains("torch on") || cmd.contains("flashlight on") || cmd.contains("light on")) {
+        // Offline Hardware & System controls
+        if (cmd.contains("torch on") || cmd.contains("flashlight on") || cmd.contains("light on") || cmd.contains("torch vey") || cmd.contains("light vey")) {
             setTorch(true);
             speak("Flashlight on chesa Sir.");
             return;
         }
-        if (cmd.contains("torch off") || cmd.contains("flashlight off") || cmd.contains("light off")) {
+        if (cmd.contains("torch off") || cmd.contains("flashlight off") || cmd.contains("light off") || cmd.contains("torch aapu") || cmd.contains("light aapu")) {
             setTorch(false);
             speak("Flashlight off chesa Sir.");
             return;
@@ -195,12 +196,12 @@ public class JarvisEngine implements TextToSpeech.OnInitListener {
             speak("Volume full chesa Sir.");
             return;
         }
-        if (cmd.contains("volume up") || cmd.contains("increase volume")) {
+        if (cmd.contains("volume up") || cmd.contains("increase volume") || cmd.contains("volume penchu")) {
             am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI);
             speak("Volume pencha Sir.");
             return;
         }
-        if (cmd.contains("volume down") || cmd.contains("decrease volume")) {
+        if (cmd.contains("volume down") || cmd.contains("decrease volume") || cmd.contains("volume tagginchu")) {
             am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI);
             speak("Volume thaggincha Sir.");
             return;
@@ -274,12 +275,12 @@ public class JarvisEngine implements TextToSpeech.OnInitListener {
             }
         }
 
-        // Smart Gemini Brain (Handles natural Tenglish actions + chat!)
+        // Online Gemini Brain fallback
         String apiKey = prefs.getString("gemini_api_key", "").trim();
         if (!apiKey.isEmpty()) {
             askGeminiBrain(raw, apiKey);
         } else {
-            speak("Setup lo Gemini API key add cheyandi Sir.");
+            speak("Data off lo undi or API key set cheyaledhu Sir.");
         }
     }
 
@@ -353,7 +354,6 @@ public class JarvisEngine implements TextToSpeech.OnInitListener {
                 return entry.getValue();
             }
         }
-        // Fallback direct query if cache was empty
         if (appCtx.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
             Cursor cursor = null;
             try {
@@ -441,7 +441,12 @@ public class JarvisEngine implements TextToSpeech.OnInitListener {
     private void setTorch(boolean on) {
         try {
             CameraManager cm = (CameraManager) appCtx.getSystemService(Context.CAMERA_SERVICE);
-            cm.setTorchMode(cm.getCameraIdList()[0], on);
+            for (String id : cm.getCameraIdList()) {
+                try {
+                    cm.setTorchMode(id, on);
+                    return;
+                } catch (Exception ignored) {}
+            }
         } catch (Exception ignored) {}
     }
 
@@ -516,8 +521,8 @@ public class JarvisEngine implements TextToSpeech.OnInitListener {
             try {
                 URL url = new URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent");
                 HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-                conn.setConnectTimeout(8000);
-                conn.setReadTimeout(10000);
+                conn.setConnectTimeout(6000);
+                conn.setReadTimeout(8000);
                 conn.setRequestMethod("POST");
                 conn.setRequestProperty("Content-Type", "application/json");
                 conn.setRequestProperty("x-goog-api-key", apiKey);
@@ -533,8 +538,6 @@ public class JarvisEngine implements TextToSpeech.OnInitListener {
                         + "- Scroll: [SCROLL:DOWN] or [SCROLL:UP]\n"
                         + "- Screenshot: [SCREENSHOT]\n"
                         + "- Navigation: [HOME] or [BACK] or [LOCK]\n"
-                        + "Example: 'mummy ki hi ani msg chey' -> [WHATSAPP:mummy|Hi]\n"
-                        + "Example: 'ravi ki call chey' -> [CALL:ravi]\n"
                         + "If it is NOT a phone action, reply concisely in 1 or 2 sentences in natural Tenglish (Telugu in English letters, no Telugu script), addressing user as Sir.\n"
                         + "User said: " + prompt;
 
@@ -581,7 +584,7 @@ public class JarvisEngine implements TextToSpeech.OnInitListener {
                 mainHandler.post(() -> executeAiActionOrSpeak(reply));
             } catch (Exception e) {
                 notifyStatus("SYSTEM ONLINE • TAP CORE TO SPEAK");
-                speak("AI server connect avvaledhu Sir, internet check cheyandi.");
+                speak("Internet off lo undi Sir, offline commands matrame work avuthayi.");
             }
         });
     }
