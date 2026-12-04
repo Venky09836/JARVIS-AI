@@ -33,11 +33,11 @@ import android.widget.Toast;
 import java.util.ArrayList;
 import java.util.List;
 
-public class MainActivity extends Activity implements JarvisEngine.EngineListener {
+public class MainActivity extends Activity implements OfflineSpeechEngine.EngineListener {
 
     public static boolean isForeground = false;
     private SpeechRecognizer speechRecognizer;
-    private JarvisEngine engine;
+    private OfflineSpeechEngine engine;
     private ArcReactorView reactorView;
     private TextView statusText;
     private TextView logText;
@@ -60,7 +60,7 @@ public class MainActivity extends Activity implements JarvisEngine.EngineListene
         getWindow().setNavigationBarColor(Color.parseColor("#040810"));
 
         buildHudUi();
-        engine = JarvisEngine.getInstance(this);
+        engine = OfflineSpeechEngine.getInstance(this);
         engine.setListener(this);
         initSpeechRecognizer();
         requestNeededPermissions();
@@ -70,6 +70,7 @@ public class MainActivity extends Activity implements JarvisEngine.EngineListene
     protected void onResume() {
         super.onResume();
         isForeground = true;
+        WakeWordSentinelService.pauseSentinel();
         JarvisBackgroundService.pauseListening();
         if (reactorView != null) reactorView.resumeAnim();
         if (engine != null) engine.setListener(this);
@@ -85,6 +86,7 @@ public class MainActivity extends Activity implements JarvisEngine.EngineListene
             reactorView.setActive(false);
         }
         if (reactorView != null) reactorView.pauseAnim();
+        WakeWordSentinelService.resumeSentinel();
         JarvisBackgroundService.resumeListening();
     }
 
@@ -161,7 +163,7 @@ public class MainActivity extends Activity implements JarvisEngine.EngineListene
         logScroll.setPadding(dp(16), dp(14), dp(16), dp(14));
 
         logText = new TextView(this);
-        logText.setText("J.A.R.V.I.S.: System ready, Sir.\n");
+        logText.setText("J.A.R.V.I.S.: Sentinel & Offline Engine ready, Sir.\n");
         logText.setTextColor(Color.parseColor("#E0F7FA"));
         logText.setTextSize(14);
         logText.setTypeface(Typeface.SANS_SERIF);
@@ -316,6 +318,7 @@ public class MainActivity extends Activity implements JarvisEngine.EngineListene
             requestNeededPermissions();
             return;
         }
+        WakeWordSentinelService.pauseSentinel();
         JarvisBackgroundService.pauseListening();
         if (isListening) {
             speechRecognizer.stopListening();
@@ -360,6 +363,8 @@ public class MainActivity extends Activity implements JarvisEngine.EngineListene
             layout.addView(clearBtn);
         }
 
+        boolean sentinelActive = WakeWordSentinelService.isRunning;
+
         new AlertDialog.Builder(this)
                 .setTitle("J.A.R.V.I.S. Setup")
                 .setView(layout)
@@ -370,15 +375,15 @@ public class MainActivity extends Activity implements JarvisEngine.EngineListene
                 .setNeutralButton("Enable Accessibility", (d, w) -> {
                     startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
                 })
-                .setNegativeButton(JarvisBackgroundService.isRunning ? "Stop Floating" : "Start Floating", (d, w) -> {
-                    if (JarvisBackgroundService.isRunning) {
-                        stopService(new Intent(this, JarvisBackgroundService.class));
+                .setNegativeButton(sentinelActive ? "Stop Sentinel" : "Start Sentinel", (d, w) -> {
+                    if (sentinelActive) {
+                        stopService(new Intent(this, WakeWordSentinelService.class));
                     } else if (!Settings.canDrawOverlays(this)) {
                         Toast.makeText(this, "Allow 'Display over other apps' for J.A.R.V.I.S.", Toast.LENGTH_LONG).show();
                         startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
                     } else {
-                        startForegroundService(new Intent(this, JarvisBackgroundService.class));
-                        Toast.makeText(this, "Floating J.A.R.V.I.S. Activated!", Toast.LENGTH_SHORT).show();
+                        startForegroundService(new Intent(this, WakeWordSentinelService.class));
+                        Toast.makeText(this, "J.A.R.V.I.S. Sentinel Activated!", Toast.LENGTH_SHORT).show();
                     }
                 })
                 .show();
