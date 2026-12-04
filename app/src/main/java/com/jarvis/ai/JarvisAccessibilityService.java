@@ -1,7 +1,10 @@
 package com.jarvis.ai;
 
 import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.GestureDescription;
+import android.graphics.Path;
 import android.os.Build;
+import android.util.DisplayMetrics;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 
@@ -67,5 +70,46 @@ public class JarvisAccessibilityService extends AccessibilityService {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN);
         }
+    }
+
+    public void takeScreenshotAction() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT);
+        }
+    }
+
+    public void performScroll(boolean scrollDown) {
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        float x = dm.widthPixels / 2f;
+        float startY = scrollDown ? dm.heightPixels * 0.75f : dm.heightPixels * 0.25f;
+        float endY = scrollDown ? dm.heightPixels * 0.25f : dm.heightPixels * 0.75f;
+
+        Path path = new Path();
+        path.moveTo(x, startY);
+        path.lineTo(x, endY);
+
+        GestureDescription.Builder builder = new GestureDescription.Builder();
+        builder.addStroke(new GestureDescription.StrokeDescription(path, 0, 280));
+        dispatchGesture(builder.build(), null, null);
+    }
+
+    public boolean clickByText(String targetText) {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) return false;
+
+        List<AccessibilityNodeInfo> nodes = root.findAccessibilityNodeInfosByText(targetText);
+        if (nodes != null) {
+            for (AccessibilityNodeInfo node : nodes) {
+                AccessibilityNodeInfo current = node;
+                for (int i = 0; i < 4 && current != null; i++) {
+                    if (current.isClickable()) {
+                        current.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                        return true;
+                    }
+                    current = current.getParent();
+                }
+            }
+        }
+        return false;
     }
 }
