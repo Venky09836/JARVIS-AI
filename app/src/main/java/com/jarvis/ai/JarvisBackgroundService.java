@@ -43,7 +43,7 @@ public class JarvisBackgroundService extends Service {
     private final Runnable watchdogRunnable = () -> {
         if (!isDestroyed && !MainActivity.isForeground) {
             updateBubbleState();
-            recreateAndListen(450);
+            recreateAndListen(250);
         }
     };
 
@@ -60,7 +60,7 @@ public class JarvisBackgroundService extends Service {
 
     public static void resumeListening() {
         if (instance != null && !instance.isDestroyed) {
-            instance.recreateAndListen(550);
+            instance.recreateAndListen(400);
         }
     }
 
@@ -73,7 +73,7 @@ public class JarvisBackgroundService extends Service {
         startForegroundNotif();
         showFloatingBubble();
         if (!MainActivity.isForeground) {
-            recreateAndListen(450);
+            recreateAndListen(350);
         }
     }
 
@@ -105,7 +105,7 @@ public class JarvisBackgroundService extends Service {
 
         Notification notif = new Notification.Builder(this, channelId)
                 .setContentTitle("J.A.R.V.I.S. Active")
-                .setContentText("Say 'Jarvis' for 15s active mode or tap bubble")
+                .setContentText("Say 'Jarvis' or tap bubble")
                 .setSmallIcon(R.drawable.ic_jarvis_icon)
                 .setOngoing(true)
                 .build();
@@ -176,7 +176,7 @@ public class JarvisBackgroundService extends Service {
                                 startActivity(i);
                             } else {
                                 activateSessionWindow();
-                                recreateAndListen(120);
+                                recreateAndListen(100);
                             }
                         }
                         return true;
@@ -202,7 +202,30 @@ public class JarvisBackgroundService extends Service {
     private void scheduleWatchdog() {
         handler.removeCallbacks(watchdogRunnable);
         if (!isDestroyed && !MainActivity.isForeground) {
-            handler.postDelayed(watchdogRunnable, 11000);
+            handler.postDelayed(watchdogRunnable, 8000);
+        }
+    }
+
+    private void handleHeardText(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return;
+        String trimmed = raw.trim();
+        String lower = trimmed.toLowerCase(Locale.ROOT);
+
+        if (lower.contains("jarvis")) {
+            activateSessionWindow();
+            int idx = lower.indexOf("jarvis");
+            String after = idx >= 0 && trimmed.length() > idx + 6 ? trimmed.substring(idx + 6).trim() : "";
+            if (!after.isEmpty()) {
+                engine.processCommand(after);
+            }
+            recreateAndListen(150);
+            return;
+        }
+
+        if (isInActiveWindow()) {
+            activateSessionWindow();
+            engine.processCommand(trimmed);
+            recreateAndListen(150);
         }
     }
 
@@ -216,7 +239,7 @@ public class JarvisBackgroundService extends Service {
             }
             updateBubbleState();
             if (engine.isSpeaking()) {
-                recreateAndListen(700);
+                recreateAndListen(600);
                 return;
             }
             destroyRecognizer();
@@ -224,50 +247,51 @@ public class JarvisBackgroundService extends Service {
 
             wakeRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
             wakeRecognizer.setRecognitionListener(new RecognitionListener() {
+                private boolean handledInPartial = false;
+
                 @Override public void onReadyForSpeech(Bundle params) { scheduleWatchdog(); }
                 @Override public void onBeginningOfSpeech() { scheduleWatchdog(); }
                 @Override public void onRmsChanged(float rmsdB) {}
                 @Override public void onBufferReceived(byte[] buffer) {}
                 @Override public void onEndOfSpeech() {}
-                @Override public void onPartialResults(Bundle partialResults) {}
                 @Override public void onEvent(int eventType, Bundle params) {}
+
+                @Override
+                public void onPartialResults(Bundle partialResults) {
+                    if (handledInPartial) return;
+                    ArrayList<String> matches = partialResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    if (matches != null && !matches.isEmpty()) {
+                        String p = matches.get(0).toLowerCase(Locale.ROOT);
+                        if (p.contains("jarvis")) {
+                            handledInPartial = true;
+                            activateSessionWindow();
+                            destroyRecognizer();
+                            recreateAndListen(120);
+                        }
+                    }
+                }
 
                 @Override
                 public void onError(int error) {
                     updateBubbleState();
                     if (!MainActivity.isForeground) {
-                        recreateAndListen(800);
+                        recreateAndListen(450);
                     }
                 }
 
                 @Override
                 public void onResults(Bundle results) {
+                    if (handledInPartial) {
+                        recreateAndListen(150);
+                        return;
+                    }
                     ArrayList<String> matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                     if (matches != null && !matches.isEmpty()) {
-                        String raw = matches.get(0).trim();
-                        String lower = raw.toLowerCase(Locale.ROOT);
-
-                        if (lower.contains("jarvis")) {
-                            activateSessionWindow();
-                            int idx = lower.indexOf("jarvis") + 6;
-                            String after = raw.length() > idx ? raw.substring(idx).trim() : "";
-                            if (!after.isEmpty()) {
-                                engine.processCommand(after);
-                            }
-                            recreateAndListen(200);
-                            return;
-                        }
-
-                        if (isInActiveWindow()) {
-                            activateSessionWindow();
-                            engine.processCommand(raw);
-                            recreateAndListen(200);
-                            return;
-                        }
+                        handleHeardText(matches.get(0));
                     }
                     updateBubbleState();
                     if (!MainActivity.isForeground) {
-                        recreateAndListen(450);
+                        recreateAndListen(250);
                     }
                 }
             });
@@ -275,11 +299,13 @@ public class JarvisBackgroundService extends Service {
             try {
                 Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
                 i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-                i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "te-IN");
+                i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US");
+                i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+                i.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
                 wakeRecognizer.startListening(i);
                 scheduleWatchdog();
             } catch (Exception e) {
-                recreateAndListen(1400);
+                recreateAndListen(900);
             }
         }, delayMs);
     }
