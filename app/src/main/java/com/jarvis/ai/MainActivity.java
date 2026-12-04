@@ -10,6 +10,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.DashPathEffect;
@@ -24,6 +25,7 @@ import android.os.BatteryManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.ContactsContract;
 import android.provider.Settings;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
@@ -158,7 +160,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         logScroll.setPadding(dp(16), dp(14), dp(16), dp(14));
 
         logText = new TextView(this);
-        logText.setText("J.A.R.V.I.S.: All systems operational, Sir.\nTry: \"Torch on\", \"Open YouTube\", \"Battery\", \"Go home\"\n");
+        logText.setText("J.A.R.V.I.S.: Anni systems ready ga unnai, Sir.\nTry: \"WhatsApp Ravi hello ra\", \"Call Ravi\", \"Torch on\", \"Battery\"\n");
         logText.setTextColor(Color.parseColor("#E0F7FA"));
         logText.setTextSize(14);
         logText.setTypeface(Typeface.SANS_SERIF);
@@ -201,6 +203,9 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         if (checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
             needed.add(Manifest.permission.CALL_PHONE);
         }
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.READ_CONTACTS);
+        }
         if (!needed.isEmpty()) {
             requestPermissions(needed.toArray(new String[0]), 101);
         }
@@ -217,7 +222,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 isListening = true;
                 isMainListening = true;
                 reactorView.setActive(true);
-                statusText.setText("LISTENING, SIR...");
+                statusText.setText("VINTUNNA, SIR...");
             }
             @Override public void onBeginningOfSpeech() {}
             @Override public void onRmsChanged(float rmsdB) {
@@ -267,7 +272,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             isMainListening = true;
             Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault());
+            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN");
             speechRecognizer.startListening(intent);
         }
     }
@@ -275,44 +280,61 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     private void processCommand(String raw) {
         String cmd = raw.toLowerCase(Locale.ROOT).trim();
 
+        // WhatsApp Auto-Send: "whatsapp <name> <message>" or "message <name> <message>"
+        if (cmd.startsWith("whatsapp ") || cmd.startsWith("send whatsapp to ") || cmd.startsWith("message ")) {
+            String rest = raw.trim();
+            if (cmd.startsWith("send whatsapp to ")) rest = rest.substring(17).trim();
+            else if (cmd.startsWith("whatsapp ")) rest = rest.substring(9).trim();
+            else if (cmd.startsWith("message ")) rest = rest.substring(8).trim();
+
+            String[] parts = rest.split(" ", 2);
+            if (parts.length == 2) {
+                sendWhatsAppMessage(parts[0].trim(), parts[1].trim());
+                return;
+            } else if (parts.length == 1 && !parts[0].isEmpty()) {
+                sendWhatsAppMessage(parts[0].trim(), "");
+                return;
+            }
+        }
+
         if (cmd.contains("torch on") || cmd.contains("flashlight on") || cmd.contains("light on")) {
             setTorch(true);
-            speak("Flashlight activated, Sir.");
+            speak("Flashlight on chesa Sir.");
             return;
         }
         if (cmd.contains("torch off") || cmd.contains("flashlight off") || cmd.contains("light off")) {
             setTorch(false);
-            speak("Flashlight turned off, Sir.");
+            speak("Flashlight off chesa Sir.");
             return;
         }
 
         if (cmd.contains("battery") || cmd.contains("charge")) {
             BatteryManager bm = (BatteryManager) getSystemService(BATTERY_SERVICE);
             int level = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
-            speak("Battery is currently at " + level + " percent, Sir.");
+            speak("Battery ippudu " + level + " percent undi Sir.");
             return;
         }
 
         if (cmd.contains("time")) {
             String time = new SimpleDateFormat("h:mm a", Locale.getDefault()).format(new Date());
-            speak("The time is " + time + ", Sir.");
+            speak("Ippudu time " + time + " ayyindi Sir.");
             return;
         }
 
         AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
         if (cmd.contains("volume up") || cmd.contains("increase volume")) {
             am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI);
-            speak("Volume increased, Sir.");
+            speak("Volume pencha Sir.");
             return;
         }
         if (cmd.contains("volume down") || cmd.contains("decrease volume")) {
             am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI);
-            speak("Volume decreased, Sir.");
+            speak("Volume thaggincha Sir.");
             return;
         }
         if (cmd.contains("mute") || cmd.contains("silent")) {
             am.setRingerMode(AudioManager.RINGER_MODE_VIBRATE);
-            speak("Phone set to vibrate, Sir.");
+            speak("Phone vibrate lo petta Sir.");
             return;
         }
 
@@ -325,51 +347,56 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             try {
                 startActivity(i);
-                speak("Searching " + query + " on YouTube, Sir.");
+                speak("YouTube lo " + query + " search chesthunna Sir.");
             } catch (Exception e) {
                 startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(query))));
-                speak("Opening YouTube search, Sir.");
+                speak("YouTube open chesthunna Sir.");
             }
             return;
         }
 
         if (cmd.contains("go home") || cmd.equals("home")) {
-            runAccessibility(AccessibilityService.GLOBAL_ACTION_HOME, "Going to home screen, Sir.");
+            runAccessibility(AccessibilityService.GLOBAL_ACTION_HOME, "Home screen ki velthunna Sir.");
             return;
         }
         if (cmd.contains("go back") || cmd.equals("back")) {
-            runAccessibility(AccessibilityService.GLOBAL_ACTION_BACK, "Going back, Sir.");
+            runAccessibility(AccessibilityService.GLOBAL_ACTION_BACK, "Back velthunna Sir.");
             return;
         }
         if (cmd.contains("recent")) {
-            runAccessibility(AccessibilityService.GLOBAL_ACTION_RECENTS, "Opening recent apps, Sir.");
+            runAccessibility(AccessibilityService.GLOBAL_ACTION_RECENTS, "Recent apps open chesthunna Sir.");
             return;
         }
         if (cmd.contains("notification")) {
-            runAccessibility(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS, "Opening notifications, Sir.");
+            runAccessibility(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS, "Notifications open chesthunna Sir.");
             return;
         }
         if (cmd.contains("lock screen") || cmd.contains("lock phone")) {
             if (JarvisAccessibilityService.instance != null) {
                 JarvisAccessibilityService.instance.lockDevice();
-                speak("Locking device, Sir.");
+                speak("Phone lock chesthunna Sir.");
             } else {
-                speak("Please enable Jarvis Accessibility in Setup first, Sir.");
+                speak("Mundhu Setup lo Jarvis Accessibility on cheyandi Sir.");
             }
             return;
         }
 
         if (cmd.startsWith("call ")) {
-            String digits = cmd.replaceAll("[^0-9+]", "");
-            if (digits.length() >= 3) {
-                Intent callIntent = new Intent(Intent.ACTION_CALL, Uri.parse("tel:" + digits));
+            String target = raw.substring(5).trim();
+            String digits = target.replaceAll("[^0-9+]", "");
+            String numberToCall = digits.length() >= 3 ? digits : getContactNumber(target);
+            if (numberToCall != null) {
+                Intent callIntent = new Intent(Intent.ACTION_CALL, Uri.parse("tel:" + numberToCall));
                 if (checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) {
                     startActivity(callIntent);
-                    speak("Calling " + digits + ", Sir.");
+                    speak(target + " ki call chesthunna Sir.");
                 } else {
-                    startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + digits)));
-                    speak("Opening dialer for " + digits + ", Sir.");
+                    startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + numberToCall)));
+                    speak(target + " dialer open chesa Sir.");
                 }
+                return;
+            } else {
+                speak(target + " contact dorakaledhu Sir.");
                 return;
             }
         }
@@ -377,7 +404,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         if (cmd.startsWith("open ")) {
             String appName = cmd.replace("open ", "").trim();
             if (launchAppByName(appName)) {
-                speak("Opening " + appName + ", Sir.");
+                speak(appName + " open chesthunna Sir.");
                 return;
             }
         }
@@ -386,7 +413,64 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         if (!apiKey.isEmpty()) {
             askGeminiBrain(raw, apiKey);
         } else {
-            speak("Command not recognized, Sir. Add a Gemini API key in Setup to enable my AI brain.");
+            speak("Setup lo Gemini API key add cheyandi Sir.");
+        }
+    }
+
+    private String getContactNumber(String nameQuery) {
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) {
+            requestNeededPermissions();
+            return null;
+        }
+        Cursor cursor = null;
+        try {
+            cursor = getContentResolver().query(
+                    ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                    new String[]{ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER},
+                    null, null, null);
+            if (cursor != null) {
+                String q = nameQuery.toLowerCase(Locale.ROOT);
+                while (cursor.moveToNext()) {
+                    String name = cursor.getString(0);
+                    String num = cursor.getString(1);
+                    if (name != null && name.toLowerCase(Locale.ROOT).contains(q)) {
+                        return num;
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (cursor != null) cursor.close();
+        }
+        return null;
+    }
+
+    private void sendWhatsAppMessage(String contactName, String message) {
+        String rawNum = getContactNumber(contactName);
+        if (rawNum == null) {
+            speak(contactName + " contact phone lo dorakaledhu Sir.");
+            return;
+        }
+        String cleanNum = rawNum.replaceAll("[^0-9]", "");
+        if (cleanNum.length() == 10) {
+            cleanNum = "91" + cleanNum;
+        }
+
+        if (!message.isEmpty()) {
+            JarvisAccessibilityService.autoSendWhatsApp = true;
+            JarvisAccessibilityService.autoSendTriggerTime = System.currentTimeMillis();
+        }
+
+        try {
+            String url = "https://api.whatsapp.com/send?phone=" + cleanNum + "&text=" + Uri.encode(message);
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            i.setPackage("com.whatsapp");
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+            speak(contactName + " ki WhatsApp message pampisthunna Sir.");
+        } catch (Exception e) {
+            JarvisAccessibilityService.autoSendWhatsApp = false;
+            speak("WhatsApp open avvaledhu Sir.");
         }
     }
 
@@ -395,7 +479,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             JarvisAccessibilityService.instance.runAction(action);
             speak(response);
         } else {
-            speak("Please enable Jarvis Accessibility in Setup first, Sir.");
+            speak("Mundhu Setup lo Jarvis Accessibility on cheyandi Sir.");
         }
     }
 
@@ -439,7 +523,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 JSONObject userMsg = new JSONObject();
                 JSONArray parts = new JSONArray();
                 JSONObject textPart = new JSONObject();
-                textPart.put("text", "You are J.A.R.V.I.S., Iron Man's AI assistant. Answer concisely in 1 or 2 sentences, addressing the user as Sir. User said: " + prompt);
+                textPart.put("text", "You are J.A.R.V.I.S., Iron Man's AI assistant. Always reply in natural Tenglish (Telugu language written in English letters, never use Telugu script). Answer concisely in 1 or 2 sentences, addressing the user as Sir. User said: " + prompt);
                 parts.put(textPart);
                 userMsg.put("parts", parts);
                 contents.put(userMsg);
@@ -462,7 +546,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                     mainHandler.post(() -> {
                         statusText.setText("SYSTEM ONLINE • TAP CORE TO SPEAK");
                         appendLog("ERROR", err);
-                        speak("Server error " + code + ", Sir.");
+                        speak("Server error " + code + " vachindi Sir.");
                     });
                     return;
                 }
@@ -483,7 +567,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             } catch (Exception e) {
                 mainHandler.post(() -> {
                     statusText.setText("SYSTEM ONLINE • TAP CORE TO SPEAK");
-                    speak("Unable to reach AI servers, Sir. Please check your API key or internet.");
+                    speak("AI server connect avvaledhu Sir, internet check cheyandi.");
                 });
             }
         });
@@ -538,7 +622,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     @Override
     public void onInit(int status) {
         if (status == TextToSpeech.SUCCESS) {
-            tts.setLanguage(Locale.UK);
+            tts.setLanguage(new Locale("en", "IN"));
             tts.setPitch(0.95f);
             tts.setSpeechRate(1.05f);
         }
