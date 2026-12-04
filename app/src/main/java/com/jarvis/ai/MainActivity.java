@@ -412,10 +412,12 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         statusText.setText("CONNECTING TO AI CORE...");
         executor.execute(() -> {
             try {
-                URL url = new URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + apiKey);
+                URL url = new URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"); 
                 HttpURLConnection conn = (HttpURLConnection) url.openConnection();
                 conn.setRequestMethod("POST");
                 conn.setRequestProperty("Content-Type", "application/json");
+                conn.setRequestProperty("x-goog-api-key", apiKey);
+
                 conn.setDoOutput(true);
 
                 JSONObject body = new JSONObject();
