@@ -43,13 +43,6 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
     private TextView logText;
     private ScrollView logScroll;
     private boolean isListening = false;
-    private boolean enrollingVoice = false;
-    private int enrollCount = 0;
-    private float enrollAvgSum = 0f;
-    private float enrollMaxSum = 0f;
-    private float curSumRms = 0f;
-    private float curMaxRms = 0f;
-    private int curSamples = 0;
     private SharedPreferences prefs;
 
     @Override
@@ -70,6 +63,7 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
     protected void onResume() {
         super.onResume();
         isForeground = true;
+        ContinuousAudioSentinel.pauseSentinel();
         WakeWordSentinelService.pauseSentinel();
         JarvisBackgroundService.pauseListening();
         if (reactorView != null) reactorView.resumeAnim();
@@ -86,6 +80,7 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
             reactorView.setActive(false);
         }
         if (reactorView != null) reactorView.pauseAnim();
+        ContinuousAudioSentinel.resumeSentinel();
         WakeWordSentinelService.resumeSentinel();
         JarvisBackgroundService.resumeListening();
     }
@@ -159,11 +154,11 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
         root.addView(statusText);
 
         logScroll = new ScrollView(this);
-        logScroll.setBackground(hudBox("#1000E5FF", "#3300E5FF", dp(18)));
+        logScroll.setBackgroundResource(R.drawable.hud_panel_frame);
         logScroll.setPadding(dp(16), dp(14), dp(16), dp(14));
 
         logText = new TextView(this);
-        logText.setText("J.A.R.V.I.S.: Sentinel & Offline Engine ready, Sir.\n");
+        logText.setText("J.A.R.V.I.S.: Raw Audio Sentinel & Voice Lock ready, Sir.\n");
         logText.setTextColor(Color.parseColor("#E0F7FA"));
         logText.setTextSize(14);
         logText.setTypeface(Typeface.SANS_SERIF);
@@ -214,30 +209,24 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
         }
     }
 
-    private void startVoiceEnrollment() {
+    private void startVoiceCaptureEnrollment() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestNeededPermissions();
             return;
         }
-        enrollingVoice = true;
-        enrollCount = 0;
-        enrollAvgSum = 0f;
-        enrollMaxSum = 0f;
-        promptNextEnrollmentSample();
-    }
+        ContinuousAudioSentinel.pauseSentinel();
+        statusText.setText("SPEAK 'JARVIS' FOR 2.5s TO SAVE VOICE...");
+        Toast.makeText(this, "Say 'Jarvis' clearly now...", Toast.LENGTH_SHORT).show();
 
-    private void promptNextEnrollmentSample() {
-        curSumRms = 0f;
-        curMaxRms = 0f;
-        curSamples = 0;
-        int step = enrollCount + 1;
-        statusText.setText("ENROLL VOICE (" + step + "/3): SAY 'JARVIS'");
-        Toast.makeText(this, "Say 'Jarvis' (" + step + " of 3)", Toast.LENGTH_SHORT).show();
-
-        Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US");
-        speechRecognizer.startListening(intent);
+        VoiceEnrollmentStore.captureAndSaveVoice(this, (success, avgRms, msg) -> runOnUiThread(() -> {
+            if (success) {
+                statusText.setText("VOICE LOCK ACTIVE • SYSTEM ONLINE");
+                engine.speak("Voice signature saved, Sir.");
+            } else {
+                statusText.setText("VOICE ENROLL FAILED • TRY AGAIN");
+                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+            }
+        }));
     }
 
     private void initSpeechRecognizer() {
@@ -247,61 +236,26 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
             @Override public void onReadyForSpeech(Bundle params) {
                 isListening = true;
                 reactorView.setActive(true);
-                if (!enrollingVoice) statusText.setText("LISTENING, SIR...");
+                statusText.setText("LISTENING, SIR...");
             }
-            @Override public void onBeginningOfSpeech() {
-                curSumRms = 0f;
-                curMaxRms = 0f;
-                curSamples = 0;
-            }
+            @Override public void onBeginningOfSpeech() {}
             @Override public void onRmsChanged(float rmsdB) {
-                if (rmsdB > -1f) {
-                    float norm = Math.max(0f, rmsdB + 2f);
-                    curSumRms += norm;
-                    if (norm > curMaxRms) curMaxRms = norm;
-                    curSamples++;
-                }
                 reactorView.setPulse(Math.max(0f, rmsdB / 10f));
             }
             @Override public void onBufferReceived(byte[] buffer) {}
             @Override public void onEndOfSpeech() {
                 isListening = false;
                 reactorView.setActive(false);
-                if (!enrollingVoice) statusText.setText("PROCESSING...");
+                statusText.setText("PROCESSING...");
             }
             @Override public void onError(int error) {
                 isListening = false;
                 reactorView.setActive(false);
-                if (enrollingVoice) {
-                    enrollingVoice = false;
-                    statusText.setText("VOICE ENROLLMENT CANCELLED");
-                } else {
-                    statusText.setText("STANDBY (ERR " + error + ") • TAP TO SPEAK");
-                }
+                statusText.setText("STANDBY (ERR " + error + ") • TAP TO SPEAK");
             }
             @Override public void onResults(Bundle results) {
                 isListening = false;
                 reactorView.setActive(false);
-                if (enrollingVoice) {
-                    if (curSamples >= 2) {
-                        enrollAvgSum += (curSumRms / curSamples);
-                        enrollMaxSum += curMaxRms;
-                        enrollCount++;
-                    }
-                    if (enrollCount < 3) {
-                        promptNextEnrollmentSample();
-                    } else {
-                        enrollingVoice = false;
-                        prefs.edit()
-                                .putBoolean("voice_lock_enabled", true)
-                                .putFloat("voice_ref_avg", enrollAvgSum / 3f)
-                                .putFloat("voice_ref_max", enrollMaxSum / 3f)
-                                .apply();
-                        statusText.setText("VOICE LOCK ACTIVE • SYSTEM ONLINE");
-                        engine.speak("Voice lock saved, Sir.");
-                    }
-                    return;
-                }
                 ArrayList<String> matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                 if (matches != null && !matches.isEmpty()) {
                     engine.processCommand(matches.get(0));
@@ -318,6 +272,7 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
             requestNeededPermissions();
             return;
         }
+        ContinuousAudioSentinel.pauseSentinel();
         WakeWordSentinelService.pauseSentinel();
         JarvisBackgroundService.pauseListening();
         if (isListening) {
@@ -345,25 +300,25 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
 
         TextView enrollBtn = new TextView(this);
         boolean locked = prefs.getBoolean("voice_lock_enabled", false);
-        enrollBtn.setText(locked ? "Voice Lock: ON (Tap to Re-Train)" : "Enroll My Voice (Voice Lock)");
+        enrollBtn.setText(locked ? "Voice Lock: ON (Tap to Re-Save Voice)" : "Save My Voice (Voice Lock)");
         enrollBtn.setTextColor(Color.parseColor("#00838F"));
         enrollBtn.setPadding(0, dp(14), 0, dp(6));
-        enrollBtn.setOnClickListener(v -> startVoiceEnrollment());
+        enrollBtn.setOnClickListener(v -> startVoiceCaptureEnrollment());
         layout.addView(enrollBtn);
 
         if (locked) {
             TextView clearBtn = new TextView(this);
-            clearBtn.setText("Disable Voice Lock");
+            clearBtn.setText("Clear Saved Voice Lock");
             clearBtn.setTextColor(Color.parseColor("#C62828"));
             clearBtn.setPadding(0, dp(6), 0, dp(6));
             clearBtn.setOnClickListener(v -> {
-                prefs.edit().putBoolean("voice_lock_enabled", false).apply();
-                Toast.makeText(this, "Voice Lock Disabled", Toast.LENGTH_SHORT).show();
+                VoiceEnrollmentStore.clearVoiceLock(this);
+                Toast.makeText(this, "Voice Lock Cleared", Toast.LENGTH_SHORT).show();
             });
             layout.addView(clearBtn);
         }
 
-        boolean sentinelActive = WakeWordSentinelService.isRunning;
+        boolean sentinelActive = ContinuousAudioSentinel.isRunning;
 
         new AlertDialog.Builder(this)
                 .setTitle("J.A.R.V.I.S. Setup")
@@ -377,13 +332,13 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
                 })
                 .setNegativeButton(sentinelActive ? "Stop Sentinel" : "Start Sentinel", (d, w) -> {
                     if (sentinelActive) {
-                        stopService(new Intent(this, WakeWordSentinelService.class));
+                        stopService(new Intent(this, ContinuousAudioSentinel.class));
                     } else if (!Settings.canDrawOverlays(this)) {
                         Toast.makeText(this, "Allow 'Display over other apps' for J.A.R.V.I.S.", Toast.LENGTH_LONG).show();
                         startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
                     } else {
-                        startForegroundService(new Intent(this, WakeWordSentinelService.class));
-                        Toast.makeText(this, "J.A.R.V.I.S. Sentinel Activated!", Toast.LENGTH_SHORT).show();
+                        startForegroundService(new Intent(this, ContinuousAudioSentinel.class));
+                        Toast.makeText(this, "J.A.R.V.I.S. Raw Audio Sentinel Started!", Toast.LENGTH_SHORT).show();
                     }
                 })
                 .show();
