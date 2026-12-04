@@ -35,7 +35,7 @@ import java.util.List;
 
 public class MainActivity extends Activity implements JarvisEngine.EngineListener {
 
-    public static boolean isMainListening = false;
+    public static boolean isForeground = false;
     private SpeechRecognizer speechRecognizer;
     private JarvisEngine engine;
     private ArcReactorView reactorView;
@@ -62,6 +62,8 @@ public class MainActivity extends Activity implements JarvisEngine.EngineListene
     @Override
     protected void onResume() {
         super.onResume();
+        isForeground = true;
+        JarvisBackgroundService.pauseListening();
         if (reactorView != null) reactorView.resumeAnim();
         if (engine != null) engine.setListener(this);
     }
@@ -69,7 +71,14 @@ public class MainActivity extends Activity implements JarvisEngine.EngineListene
     @Override
     protected void onPause() {
         super.onPause();
+        isForeground = false;
+        if (isListening && speechRecognizer != null) {
+            speechRecognizer.cancel();
+            isListening = false;
+            reactorView.setActive(false);
+        }
         if (reactorView != null) reactorView.pauseAnim();
+        JarvisBackgroundService.resumeListening();
     }
 
     @Override
@@ -145,7 +154,7 @@ public class MainActivity extends Activity implements JarvisEngine.EngineListene
         logScroll.setPadding(dp(16), dp(14), dp(16), dp(14));
 
         logText = new TextView(this);
-        logText.setText("J.A.R.V.I.S.: Zero-Lag Engine ready Sir!\nTry: \"Scroll down\", \"Click [text]\", \"Screenshot\", \"WhatsApp Ravi hello\"\n");
+        logText.setText("J.A.R.V.I.S.: Smart Tenglish Engine ready Sir!\nTry: \"Mummy ki hi ani msg chey\", \"Ravi ki call chey\", \"Torch on\"\n");
         logText.setTextColor(Color.parseColor("#E0F7FA"));
         logText.setTextSize(14);
         logText.setTypeface(Typeface.SANS_SERIF);
@@ -202,7 +211,6 @@ public class MainActivity extends Activity implements JarvisEngine.EngineListene
         speechRecognizer.setRecognitionListener(new RecognitionListener() {
             @Override public void onReadyForSpeech(Bundle params) {
                 isListening = true;
-                isMainListening = true;
                 reactorView.setActive(true);
                 statusText.setText("VINTUNNA, SIR...");
             }
@@ -213,19 +221,16 @@ public class MainActivity extends Activity implements JarvisEngine.EngineListene
             @Override public void onBufferReceived(byte[] buffer) {}
             @Override public void onEndOfSpeech() {
                 isListening = false;
-                isMainListening = false;
                 reactorView.setActive(false);
                 statusText.setText("PROCESSING...");
             }
             @Override public void onError(int error) {
                 isListening = false;
-                isMainListening = false;
                 reactorView.setActive(false);
-                statusText.setText("STANDBY • TAP CORE TO SPEAK");
+                statusText.setText("STANDBY (ERR " + error + ") • TAP TO SPEAK");
             }
             @Override public void onResults(Bundle results) {
                 isListening = false;
-                isMainListening = false;
                 ArrayList<String> matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                 if (matches != null && !matches.isEmpty()) {
                     engine.processCommand(matches.get(0));
@@ -242,19 +247,16 @@ public class MainActivity extends Activity implements JarvisEngine.EngineListene
             requestNeededPermissions();
             return;
         }
+        JarvisBackgroundService.pauseListening();
         if (isListening) {
             speechRecognizer.stopListening();
             isListening = false;
-            isMainListening = false;
             reactorView.setActive(false);
             statusText.setText("SYSTEM ONLINE • TAP CORE TO SPEAK");
         } else {
-            isMainListening = true;
             Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN");
-            intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 700L);
-            intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 700L);
             speechRecognizer.startListening(intent);
         }
     }
@@ -296,7 +298,7 @@ public class MainActivity extends Activity implements JarvisEngine.EngineListene
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        isMainListening = false;
+        isForeground = false;
         if (engine != null) engine.setListener(null);
         if (speechRecognizer != null) speechRecognizer.destroy();
     }
