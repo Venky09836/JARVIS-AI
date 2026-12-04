@@ -45,6 +45,11 @@
             android:foregroundServiceType="microphone" />
 
         <service
+            android:name=".ContinuousAudioSentinel"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
+        <service
             android:name=".JarvisBackgroundService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
