@@ -38,13 +38,12 @@ public class JarvisBackgroundService extends Service {
     private JarvisEngine engine;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean isDestroyed = false;
-    private boolean awaitingCommand = false;
+    private long activeSessionUntil = 0L;
 
     private final Runnable watchdogRunnable = () -> {
         if (!isDestroyed && !MainActivity.isForeground) {
-            awaitingCommand = false;
-            setBubbleActive(false);
-            recreateAndListen(500);
+            updateBubbleState();
+            recreateAndListen(450);
         }
     };
 
@@ -52,8 +51,8 @@ public class JarvisBackgroundService extends Service {
         if (instance != null) {
             instance.handler.post(() -> {
                 instance.handler.removeCallbacksAndMessages(null);
-                instance.awaitingCommand = false;
-                instance.setBubbleActive(false);
+                instance.activeSessionUntil = 0L;
+                instance.updateBubbleState();
                 instance.destroyRecognizer();
             });
         }
@@ -61,7 +60,7 @@ public class JarvisBackgroundService extends Service {
 
     public static void resumeListening() {
         if (instance != null && !instance.isDestroyed) {
-            instance.recreateAndListen(600);
+            instance.recreateAndListen(550);
         }
     }
 
@@ -74,8 +73,27 @@ public class JarvisBackgroundService extends Service {
         startForegroundNotif();
         showFloatingBubble();
         if (!MainActivity.isForeground) {
-            recreateAndListen(500);
+            recreateAndListen(450);
         }
+    }
+
+    private boolean isInActiveWindow() {
+        return System.currentTimeMillis() < activeSessionUntil;
+    }
+
+    private void activateSessionWindow() {
+        activeSessionUntil = System.currentTimeMillis() + 15000L;
+        updateBubbleState();
+    }
+
+    private void updateBubbleState() {
+        boolean active = isInActiveWindow();
+        handler.post(() -> {
+            if (bubbleBg != null) {
+                bubbleBg.setStroke(dp(3), Color.parseColor(active ? "#FF4081" : "#00E5FF"));
+                bubbleBg.setColor(Color.parseColor(active ? "#DD2A0818" : "#CC040810"));
+            }
+        });
     }
 
     private void startForegroundNotif() {
@@ -87,7 +105,7 @@ public class JarvisBackgroundService extends Service {
 
         Notification notif = new Notification.Builder(this, channelId)
                 .setContentTitle("J.A.R.V.I.S. Active")
-                .setContentText("Say 'Jarvis [command]' or tap bubble")
+                .setContentText("Say 'Jarvis' for 15s active mode or tap bubble")
                 .setSmallIcon(R.drawable.ic_jarvis_icon)
                 .setOngoing(true)
                 .build();
@@ -101,15 +119,6 @@ public class JarvisBackgroundService extends Service {
 
     private int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
-    }
-
-    private void setBubbleActive(boolean active) {
-        handler.post(() -> {
-            if (bubbleBg != null) {
-                bubbleBg.setStroke(dp(3), Color.parseColor(active ? "#FF4081" : "#00E5FF"));
-                bubbleBg.setColor(Color.parseColor(active ? "#DD2A0818" : "#CC040810"));
-            }
-        });
     }
 
     private void showFloatingBubble() {
@@ -166,9 +175,8 @@ public class JarvisBackgroundService extends Service {
                                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
                                 startActivity(i);
                             } else {
-                                awaitingCommand = true;
-                                setBubbleActive(true);
-                                recreateAndListen(150);
+                                activateSessionWindow();
+                                recreateAndListen(120);
                             }
                         }
                         return true;
@@ -194,7 +202,7 @@ public class JarvisBackgroundService extends Service {
     private void scheduleWatchdog() {
         handler.removeCallbacks(watchdogRunnable);
         if (!isDestroyed && !MainActivity.isForeground) {
-            handler.postDelayed(watchdogRunnable, 12000);
+            handler.postDelayed(watchdogRunnable, 11000);
         }
     }
 
@@ -206,8 +214,9 @@ public class JarvisBackgroundService extends Service {
                 destroyRecognizer();
                 return;
             }
+            updateBubbleState();
             if (engine.isSpeaking()) {
-                recreateAndListen(800);
+                recreateAndListen(700);
                 return;
             }
             destroyRecognizer();
@@ -225,12 +234,9 @@ public class JarvisBackgroundService extends Service {
 
                 @Override
                 public void onError(int error) {
-                    if (awaitingCommand) {
-                        awaitingCommand = false;
-                        setBubbleActive(false);
-                    }
+                    updateBubbleState();
                     if (!MainActivity.isForeground) {
-                        recreateAndListen(1000);
+                        recreateAndListen(800);
                     }
                 }
 
@@ -241,36 +247,27 @@ public class JarvisBackgroundService extends Service {
                         String raw = matches.get(0).trim();
                         String lower = raw.toLowerCase(Locale.ROOT);
 
-                        if (awaitingCommand) {
-                            awaitingCommand = false;
-                            setBubbleActive(false);
-                            engine.processCommand(raw);
-                            recreateAndListen(1500);
-                            return;
-                        }
-
                         if (lower.contains("jarvis")) {
+                            activateSessionWindow();
                             int idx = lower.indexOf("jarvis") + 6;
                             String after = raw.length() > idx ? raw.substring(idx).trim() : "";
                             if (!after.isEmpty()) {
-                                setBubbleActive(true);
                                 engine.processCommand(after);
-                                handler.postDelayed(() -> setBubbleActive(false), 700);
-                                recreateAndListen(1500);
-                            } else {
-                                awaitingCommand = true;
-                                setBubbleActive(true);
-                                recreateAndListen(200);
                             }
+                            recreateAndListen(200);
+                            return;
+                        }
+
+                        if (isInActiveWindow()) {
+                            activateSessionWindow();
+                            engine.processCommand(raw);
+                            recreateAndListen(200);
                             return;
                         }
                     }
-                    if (awaitingCommand) {
-                        awaitingCommand = false;
-                        setBubbleActive(false);
-                    }
+                    updateBubbleState();
                     if (!MainActivity.isForeground) {
-                        recreateAndListen(600);
+                        recreateAndListen(450);
                     }
                 }
             });
@@ -278,11 +275,11 @@ public class JarvisBackgroundService extends Service {
             try {
                 Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
                 i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-                i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN");
+                i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "te-IN");
                 wakeRecognizer.startListening(i);
                 scheduleWatchdog();
             } catch (Exception e) {
-                recreateAndListen(1500);
+                recreateAndListen(1400);
             }
         }, delayMs);
     }
