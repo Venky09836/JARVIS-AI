@@ -56,6 +56,7 @@ import java.util.concurrent.Executors;
 
 public class MainActivity extends Activity implements TextToSpeech.OnInitListener {
 
+    public static boolean isMainListening = false;
     private SpeechRecognizer speechRecognizer;
     private TextToSpeech tts;
     private ArcReactorView reactorView;
@@ -78,6 +79,27 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         tts = new TextToSpeech(this, this);
         initSpeechRecognizer();
         requestNeededPermissions();
+        handleWakeIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        handleWakeIntent(intent);
+    }
+
+    private void handleWakeIntent(Intent intent) {
+        if (intent == null) return;
+        String directCmd = intent.getStringExtra("direct_command");
+        boolean autoListen = intent.getBooleanExtra("auto_listen", false);
+        if (directCmd != null && !directCmd.isEmpty()) {
+            appendLog("YOU", directCmd);
+            processCommand(directCmd);
+        } else if (autoListen) {
+            mainHandler.postDelayed(() -> {
+                if (!isListening) toggleListening();
+            }, 350);
+        }
     }
 
     private int dp(int v) {
@@ -91,7 +113,6 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         root.setPadding(dp(20), dp(36), dp(20), dp(24));
         root.setGravity(Gravity.CENTER_HORIZONTAL);
 
-        // Top Header Bar
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
@@ -117,14 +138,12 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         root.addView(topBar, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        // Animated Arc Reactor
         reactorView = new ArcReactorView(this);
         reactorView.setOnClickListener(v -> toggleListening());
         LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(dp(230), dp(230));
         rLp.setMargins(0, dp(24), 0, dp(16));
         root.addView(reactorView, rLp);
 
-        // Status Indicator
         statusText = new TextView(this);
         statusText.setText("SYSTEM ONLINE • TAP CORE TO SPEAK");
         statusText.setTextColor(Color.parseColor("#80DEEA"));
@@ -134,7 +153,6 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         statusText.setGravity(Gravity.CENTER);
         root.addView(statusText);
 
-        // HUD Console Log
         logScroll = new ScrollView(this);
         logScroll.setBackground(hudBox("#1000E5FF", "#3300E5FF", dp(18)));
         logScroll.setPadding(dp(16), dp(14), dp(16), dp(14));
@@ -152,7 +170,6 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         sLp.setMargins(0, dp(20), 0, dp(18));
         root.addView(logScroll, sLp);
 
-        // Bottom Activate Button
         TextView micBtn = new TextView(this);
         micBtn.setText("ACTIVATE VOICE COMMAND");
         micBtn.setTextColor(Color.parseColor("#040810"));
@@ -198,6 +215,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         speechRecognizer.setRecognitionListener(new RecognitionListener() {
             @Override public void onReadyForSpeech(Bundle params) {
                 isListening = true;
+                isMainListening = true;
                 reactorView.setActive(true);
                 statusText.setText("LISTENING, SIR...");
             }
@@ -208,15 +226,19 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             @Override public void onBufferReceived(byte[] buffer) {}
             @Override public void onEndOfSpeech() {
                 isListening = false;
+                isMainListening = false;
                 reactorView.setActive(false);
                 statusText.setText("PROCESSING...");
             }
             @Override public void onError(int error) {
                 isListening = false;
+                isMainListening = false;
                 reactorView.setActive(false);
                 statusText.setText("STANDBY • TAP CORE TO SPEAK");
             }
             @Override public void onResults(Bundle results) {
+                isListening = false;
+                isMainListening = false;
                 ArrayList<String> matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                 if (matches != null && !matches.isEmpty()) {
                     String cmd = matches.get(0);
@@ -238,9 +260,11 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         if (isListening) {
             speechRecognizer.stopListening();
             isListening = false;
+            isMainListening = false;
             reactorView.setActive(false);
             statusText.setText("SYSTEM ONLINE • TAP CORE TO SPEAK");
         } else {
+            isMainListening = true;
             Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault());
@@ -251,7 +275,6 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     private void processCommand(String raw) {
         String cmd = raw.toLowerCase(Locale.ROOT).trim();
 
-        // 1. Torch ON / OFF
         if (cmd.contains("torch on") || cmd.contains("flashlight on") || cmd.contains("light on")) {
             setTorch(true);
             speak("Flashlight activated, Sir.");
@@ -263,7 +286,6 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             return;
         }
 
-        // 2. Battery Status
         if (cmd.contains("battery") || cmd.contains("charge")) {
             BatteryManager bm = (BatteryManager) getSystemService(BATTERY_SERVICE);
             int level = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
@@ -271,14 +293,12 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             return;
         }
 
-        // 3. Time
         if (cmd.contains("time")) {
             String time = new SimpleDateFormat("h:mm a", Locale.getDefault()).format(new Date());
             speak("The time is " + time + ", Sir.");
             return;
         }
 
-        // 4. Volume Controls
         AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
         if (cmd.contains("volume up") || cmd.contains("increase volume")) {
             am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI);
@@ -296,7 +316,6 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             return;
         }
 
-        // 5. YouTube Search
         if (cmd.contains("youtube") && (cmd.contains("play") || cmd.contains("search"))) {
             String query = cmd.replace("on youtube", "").replace("youtube", "")
                     .replace("play", "").replace("search", "").trim();
@@ -314,7 +333,6 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             return;
         }
 
-        // 6. Accessibility Controls (Home, Back, Recents, Notifications, Lock)
         if (cmd.contains("go home") || cmd.equals("home")) {
             runAccessibility(AccessibilityService.GLOBAL_ACTION_HOME, "Going to home screen, Sir.");
             return;
@@ -341,7 +359,6 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             return;
         }
 
-        // 7. Call a Number
         if (cmd.startsWith("call ")) {
             String digits = cmd.replaceAll("[^0-9+]", "");
             if (digits.length() >= 3) {
@@ -357,7 +374,6 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             }
         }
 
-        // 8. Open Any Installed App
         if (cmd.startsWith("open ")) {
             String appName = cmd.replace("open ", "").trim();
             if (launchAppByName(appName)) {
@@ -366,7 +382,6 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             }
         }
 
-        // 9. Ask Gemini AI Brain
         String apiKey = prefs.getString("gemini_api_key", "").trim();
         if (!apiKey.isEmpty()) {
             askGeminiBrain(raw, apiKey);
@@ -413,12 +428,10 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         executor.execute(() -> {
             try {
                 URL url = new URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent");
-
                 HttpURLConnection conn = (HttpURLConnection) url.openConnection();
                 conn.setRequestMethod("POST");
                 conn.setRequestProperty("Content-Type", "application/json");
                 conn.setRequestProperty("x-goog-api-key", apiKey);
-
                 conn.setDoOutput(true);
 
                 JSONObject body = new JSONObject();
@@ -436,7 +449,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                     os.write(body.toString().getBytes("UTF-8"));
                 }
 
-                                int code = conn.getResponseCode();
+                int code = conn.getResponseCode();
                 BufferedReader br = new BufferedReader(new InputStreamReader(
                         code >= 200 && code < 300 ? conn.getInputStream() : conn.getErrorStream()));
                 StringBuilder sb = new StringBuilder();
@@ -453,7 +466,6 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                     });
                     return;
                 }
-
 
                 JSONObject res = new JSONObject(sb.toString());
                 String reply = res.getJSONArray("candidates")
@@ -497,7 +509,17 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
                 .setNeutralButton("Enable Accessibility", (d, w) -> {
                     startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
                 })
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(JarvisBackgroundService.isRunning ? "Stop Floating" : "Start Floating", (d, w) -> {
+                    if (JarvisBackgroundService.isRunning) {
+                        stopService(new Intent(this, JarvisBackgroundService.class));
+                    } else if (!Settings.canDrawOverlays(this)) {
+                        Toast.makeText(this, "Allow 'Display over other apps' for J.A.R.V.I.S.", Toast.LENGTH_LONG).show();
+                        startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
+                    } else {
+                        startForegroundService(new Intent(this, JarvisBackgroundService.class));
+                        Toast.makeText(this, "Floating J.A.R.V.I.S. Activated!", Toast.LENGTH_SHORT).show();
+                    }
+                })
                 .show();
     }
 
@@ -525,6 +547,7 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        isMainListening = false;
         if (speechRecognizer != null) speechRecognizer.destroy();
         if (tts != null) {
             tts.stop();
@@ -532,7 +555,6 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
         }
     }
 
-    // Animated Glowing Iron Man Arc Reactor View
     private class ArcReactorView extends View {
         private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint dashPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -582,13 +604,11 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             float cx = getWidth() / 2f, cy = getHeight() / 2f;
             float r = Math.min(cx, cy) - dp(12);
 
-            // Outer rotating dashed ring
             c.save();
             c.rotate(angle, cx, cy);
             c.drawCircle(cx, cy, r, dashPaint);
             c.restore();
 
-            // Inner counter-rotating arc
             c.save();
             c.rotate(-angle * 1.5f, cx, cy);
             RectF inner = new RectF(cx - r * 0.72f, cy - r * 0.72f, cx + r * 0.72f, cy + r * 0.72f);
@@ -598,7 +618,6 @@ public class MainActivity extends Activity implements TextToSpeech.OnInitListene
             c.drawArc(inner, 270, 70, false, ringPaint);
             c.restore();
 
-            // Glowing Core
             float coreR = r * 0.35f + (active ? dp(6) * pulse : 0);
             corePaint.setColor(active ? Color.parseColor("#55FF4081") : Color.parseColor("#4400E5FF"));
             c.drawCircle(cx, cy, coreR + dp(12), corePaint);
