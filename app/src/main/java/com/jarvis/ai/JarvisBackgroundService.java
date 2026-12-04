@@ -35,6 +35,15 @@ public class JarvisBackgroundService extends Service {
     private SpeechRecognizer wakeRecognizer;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean isDestroyed = false;
+    private boolean triggered = false;
+
+    private final Runnable watchdogRunnable = () -> {
+        if (!isDestroyed && !MainActivity.isMainListening) {
+            recreateAndListen(300);
+        } else {
+            scheduleWatchdog();
+        }
+    };
 
     @Override
     public void onCreate() {
@@ -42,7 +51,7 @@ public class JarvisBackgroundService extends Service {
         isRunning = true;
         startForegroundNotif();
         showFloatingBubble();
-        initWakeWordListener();
+        recreateAndListen(500);
     }
 
     private void startForegroundNotif() {
@@ -118,7 +127,9 @@ public class JarvisBackgroundService extends Service {
                         float dx = Math.abs(event.getRawX() - initialTouchX);
                         float dy = Math.abs(event.getRawY() - initialTouchY);
                         if (dx < dp(10) && dy < dp(10) && (System.currentTimeMillis() - touchStartTime) < 400) {
+                            destroyRecognizer();
                             launchJarvis(null);
+                            recreateAndListen(4500);
                         }
                         return true;
                 }
@@ -130,56 +141,95 @@ public class JarvisBackgroundService extends Service {
         windowManager.addView(bubbleView, params);
     }
 
-    private void initWakeWordListener() {
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) return;
-        wakeRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
-        wakeRecognizer.setRecognitionListener(new RecognitionListener() {
-            @Override public void onReadyForSpeech(Bundle params) {}
-            @Override public void onBeginningOfSpeech() {}
-            @Override public void onRmsChanged(float rmsdB) {}
-            @Override public void onBufferReceived(byte[] buffer) {}
-            @Override public void onEndOfSpeech() {}
-            @Override public void onPartialResults(Bundle partialResults) {}
-            @Override public void onEvent(int eventType, Bundle params) {}
-
-            @Override
-            public void onError(int error) {
-                scheduleRestart(1200);
-            }
-
-            @Override
-            public void onResults(Bundle results) {
-                ArrayList<String> matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                if (matches != null && !matches.isEmpty()) {
-                    String heard = matches.get(0).toLowerCase(Locale.ROOT);
-                    if (heard.contains("jarvis")) {
-                        String afterJarvis = heard.substring(heard.indexOf("jarvis") + 6).trim();
-                        launchJarvis(afterJarvis.isEmpty() ? null : afterJarvis);
-                        scheduleRestart(4000);
-                        return;
-                    }
-                }
-                scheduleRestart(600);
-            }
-        });
-        scheduleRestart(500);
+    private void destroyRecognizer() {
+        if (wakeRecognizer != null) {
+            try {
+                wakeRecognizer.cancel();
+                wakeRecognizer.destroy();
+            } catch (Exception ignored) {}
+            wakeRecognizer = null;
+        }
     }
 
-    private void scheduleRestart(long delayMs) {
+    private void scheduleWatchdog() {
+        handler.removeCallbacks(watchdogRunnable);
+        if (!isDestroyed) {
+            handler.postDelayed(watchdogRunnable, 12000);
+        }
+    }
+
+    private void recreateAndListen(long delayMs) {
         if (isDestroyed) return;
         handler.removeCallbacksAndMessages(null);
         handler.postDelayed(() -> {
-            if (isDestroyed || MainActivity.isMainListening) {
-                scheduleRestart(2000);
+            if (isDestroyed) return;
+            if (MainActivity.isMainListening) {
+                recreateAndListen(2000);
                 return;
             }
+            destroyRecognizer();
+            if (!SpeechRecognizer.isRecognitionAvailable(this)) return;
+
+            triggered = false;
+            wakeRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
+            wakeRecognizer.setRecognitionListener(new RecognitionListener() {
+                @Override public void onReadyForSpeech(Bundle params) { scheduleWatchdog(); }
+                @Override public void onBeginningOfSpeech() { scheduleWatchdog(); }
+                @Override public void onRmsChanged(float rmsdB) {}
+                @Override public void onBufferReceived(byte[] buffer) {}
+                @Override public void onEndOfSpeech() {}
+                @Override public void onEvent(int eventType, Bundle params) {}
+
+                @Override
+                public void onError(int error) {
+                    if (!triggered) {
+                        recreateAndListen(1000);
+                    }
+                }
+
+                @Override
+                public void onPartialResults(Bundle partialResults) {
+                    if (triggered) return;
+                    ArrayList<String> matches = partialResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    if (matches != null && !matches.isEmpty()) {
+                        String heard = matches.get(0).toLowerCase(Locale.ROOT);
+                        if (heard.contains("jarvis")) {
+                            triggered = true;
+                            destroyRecognizer();
+                            launchJarvis(null);
+                            recreateAndListen(4500);
+                        }
+                    }
+                }
+
+                @Override
+                public void onResults(Bundle results) {
+                    if (triggered) return;
+                    ArrayList<String> matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    if (matches != null && !matches.isEmpty()) {
+                        String heard = matches.get(0).toLowerCase(Locale.ROOT);
+                        if (heard.contains("jarvis")) {
+                            triggered = true;
+                            String afterJarvis = heard.substring(heard.indexOf("jarvis") + 6).trim();
+                            destroyRecognizer();
+                            launchJarvis(afterJarvis.isEmpty() ? null : afterJarvis);
+                            recreateAndListen(4500);
+                            return;
+                        }
+                    }
+                    recreateAndListen(500);
+                }
+            });
+
             try {
                 Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
                 i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
                 i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault());
+                i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
                 wakeRecognizer.startListening(i);
+                scheduleWatchdog();
             } catch (Exception e) {
-                scheduleRestart(2000);
+                recreateAndListen(2000);
             }
         }, delayMs);
     }
@@ -205,7 +255,7 @@ public class JarvisBackgroundService extends Service {
         isDestroyed = true;
         isRunning = false;
         handler.removeCallbacksAndMessages(null);
-        if (wakeRecognizer != null) wakeRecognizer.destroy();
+        destroyRecognizer();
         if (windowManager != null && bubbleView != null) {
             windowManager.removeView(bubbleView);
         }
