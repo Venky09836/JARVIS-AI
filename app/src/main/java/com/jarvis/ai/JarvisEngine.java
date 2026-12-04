@@ -118,7 +118,6 @@ public class JarvisEngine implements TextToSpeech.OnInitListener {
         notifyLog("YOU", raw);
         String cmd = raw.toLowerCase(Locale.ROOT).trim();
 
-        // Open J.A.R.V.I.S. HUD explicitly
         if (cmd.equals("open jarvis") || cmd.equals("show jarvis")) {
             Intent i = new Intent(appCtx, MainActivity.class);
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -127,21 +126,13 @@ public class JarvisEngine implements TextToSpeech.OnInitListener {
             return;
         }
 
-        // Scroll & Click controls
+        // Instant Offline Controls
         if (cmd.contains("scroll down") || cmd.equals("next") || cmd.contains("swipe up")) {
-            if (JarvisAccessibilityService.instance != null) {
-                JarvisAccessibilityService.instance.performScroll(true);
-            } else {
-                speak("Mundhu Setup lo Accessibility on cheyandi Sir.");
-            }
+            performScroll(true);
             return;
         }
         if (cmd.contains("scroll up") || cmd.equals("previous") || cmd.contains("swipe down")) {
-            if (JarvisAccessibilityService.instance != null) {
-                JarvisAccessibilityService.instance.performScroll(false);
-            } else {
-                speak("Mundhu Setup lo Accessibility on cheyandi Sir.");
-            }
+            performScroll(false);
             return;
         }
         if (cmd.startsWith("click ") || cmd.startsWith("tap ")) {
@@ -155,16 +146,10 @@ public class JarvisEngine implements TextToSpeech.OnInitListener {
             return;
         }
         if (cmd.contains("screenshot")) {
-            if (JarvisAccessibilityService.instance != null) {
-                JarvisAccessibilityService.instance.takeScreenshotAction();
-                speak("Screenshot theesa Sir.");
-            } else {
-                speak("Mundhu Setup lo Accessibility on cheyandi Sir.");
-            }
+            takeScreenshot();
             return;
         }
 
-        // WhatsApp Auto-Send
         if (cmd.startsWith("whatsapp ") || cmd.startsWith("send whatsapp to ") || cmd.startsWith("message ")) {
             String rest = raw.trim();
             if (cmd.startsWith("send whatsapp to ")) rest = rest.substring(17).trim();
@@ -181,7 +166,6 @@ public class JarvisEngine implements TextToSpeech.OnInitListener {
             }
         }
 
-        // Hardware & System controls
         if (cmd.contains("torch on") || cmd.contains("flashlight on") || cmd.contains("light on")) {
             setTorch(true);
             speak("Flashlight on chesa Sir.");
@@ -198,7 +182,7 @@ public class JarvisEngine implements TextToSpeech.OnInitListener {
             speak("Battery ippudu " + level + " percent undi Sir.");
             return;
         }
-        if (cmd.contains("time")) {
+        if (cmd.equals("time") || cmd.contains("what is the time") || cmd.contains("time entha")) {
             String time = new SimpleDateFormat("h:mm a", Locale.getDefault()).format(new Date());
             speak("Ippudu time " + time + " ayyindi Sir.");
             return;
@@ -252,23 +236,10 @@ public class JarvisEngine implements TextToSpeech.OnInitListener {
         if (cmd.contains("youtube") && (cmd.contains("play") || cmd.contains("search"))) {
             String query = cmd.replace("on youtube", "").replace("youtube", "")
                     .replace("play", "").replace("search", "").trim();
-            Intent i = new Intent(Intent.ACTION_SEARCH);
-            i.setPackage("com.google.android.youtube");
-            i.putExtra("query", query);
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            try {
-                appCtx.startActivity(i);
-                speak("YouTube lo " + query + " search chesthunna Sir.");
-            } catch (Exception e) {
-                Intent web = new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(query)));
-                web.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                appCtx.startActivity(web);
-                speak("YouTube open chesthunna Sir.");
-            }
+            openYouTubeSearch(query);
             return;
         }
 
-        // Navigation controls
         if (cmd.contains("go home") || cmd.equals("home")) {
             runAccessibility(AccessibilityService.GLOBAL_ACTION_HOME, "Home screen ki velthunna Sir.");
             return;
@@ -286,39 +257,15 @@ public class JarvisEngine implements TextToSpeech.OnInitListener {
             return;
         }
         if (cmd.contains("lock screen") || cmd.contains("lock phone")) {
-            if (JarvisAccessibilityService.instance != null) {
-                JarvisAccessibilityService.instance.lockDevice();
-                speak("Phone lock chesthunna Sir.");
-            } else {
-                speak("Mundhu Setup lo Jarvis Accessibility on cheyandi Sir.");
-            }
+            lockPhone();
             return;
         }
 
-        // Call by Name/Number (Cached = Instant)
         if (cmd.startsWith("call ")) {
-            String target = raw.substring(5).trim();
-            String digits = target.replaceAll("[^0-9+]", "");
-            String numberToCall = digits.length() >= 3 ? digits : findCachedContact(target);
-            if (numberToCall != null) {
-                if (appCtx.checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) {
-                    Intent callIntent = new Intent(Intent.ACTION_CALL, Uri.parse("tel:" + numberToCall));
-                    callIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    appCtx.startActivity(callIntent);
-                    speak(target + " ki call chesthunna Sir.");
-                } else {
-                    Intent dialIntent = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + numberToCall));
-                    dialIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    appCtx.startActivity(dialIntent);
-                    speak(target + " dialer open chesa Sir.");
-                }
-            } else {
-                speak(target + " contact dorakaledhu Sir.");
-            }
+            makeCall(raw.substring(5).trim());
             return;
         }
 
-        // Open App (Cached = Instant)
         if (cmd.startsWith("open ")) {
             String appName = cmd.replace("open ", "").trim();
             if (launchCachedApp(appName)) {
@@ -327,7 +274,7 @@ public class JarvisEngine implements TextToSpeech.OnInitListener {
             }
         }
 
-        // Fallback to Gemini AI Brain
+        // Smart Gemini Brain (Handles natural Tenglish actions + chat!)
         String apiKey = prefs.getString("gemini_api_key", "").trim();
         if (!apiKey.isEmpty()) {
             askGeminiBrain(raw, apiKey);
@@ -336,7 +283,69 @@ public class JarvisEngine implements TextToSpeech.OnInitListener {
         }
     }
 
-    private String findCachedContact(String nameQuery) {
+    private void performScroll(boolean down) {
+        if (JarvisAccessibilityService.instance != null) {
+            JarvisAccessibilityService.instance.performScroll(down);
+        } else {
+            speak("Mundhu Setup lo Accessibility on cheyandi Sir.");
+        }
+    }
+
+    private void takeScreenshot() {
+        if (JarvisAccessibilityService.instance != null) {
+            JarvisAccessibilityService.instance.takeScreenshotAction();
+            speak("Screenshot theesa Sir.");
+        } else {
+            speak("Mundhu Setup lo Accessibility on cheyandi Sir.");
+        }
+    }
+
+    private void lockPhone() {
+        if (JarvisAccessibilityService.instance != null) {
+            JarvisAccessibilityService.instance.lockDevice();
+            speak("Phone lock chesthunna Sir.");
+        } else {
+            speak("Mundhu Setup lo Jarvis Accessibility on cheyandi Sir.");
+        }
+    }
+
+    private void openYouTubeSearch(String query) {
+        Intent i = new Intent(Intent.ACTION_SEARCH);
+        i.setPackage("com.google.android.youtube");
+        i.putExtra("query", query);
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            appCtx.startActivity(i);
+            speak("YouTube lo " + query + " search chesthunna Sir.");
+        } catch (Exception e) {
+            Intent web = new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=" + Uri.encode(query)));
+            web.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            appCtx.startActivity(web);
+            speak("YouTube open chesthunna Sir.");
+        }
+    }
+
+    private void makeCall(String target) {
+        String digits = target.replaceAll("[^0-9+]", "");
+        String numberToCall = digits.length() >= 3 ? digits : findContactNumber(target);
+        if (numberToCall != null) {
+            if (appCtx.checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED) {
+                Intent callIntent = new Intent(Intent.ACTION_CALL, Uri.parse("tel:" + numberToCall));
+                callIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                appCtx.startActivity(callIntent);
+                speak(target + " ki call chesthunna Sir.");
+            } else {
+                Intent dialIntent = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + numberToCall));
+                dialIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                appCtx.startActivity(dialIntent);
+                speak(target + " dialer open chesa Sir.");
+            }
+        } else {
+            speak(target + " contact dorakaledhu Sir.");
+        }
+    }
+
+    private String findContactNumber(String nameQuery) {
         String q = nameQuery.toLowerCase(Locale.ROOT).trim();
         if (contactCache.containsKey(q)) return contactCache.get(q);
         for (Map.Entry<String, String> entry : contactCache.entrySet()) {
@@ -344,14 +353,39 @@ public class JarvisEngine implements TextToSpeech.OnInitListener {
                 return entry.getValue();
             }
         }
+        // Fallback direct query if cache was empty
+        if (appCtx.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+            Cursor cursor = null;
+            try {
+                cursor = appCtx.getContentResolver().query(
+                        ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                        new String[]{ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER},
+                        null, null, null);
+                if (cursor != null) {
+                    while (cursor.moveToNext()) {
+                        String name = cursor.getString(0);
+                        String num = cursor.getString(1);
+                        if (name != null && num != null) {
+                            String lower = name.toLowerCase(Locale.ROOT).trim();
+                            contactCache.put(lower, num);
+                            if (lower.contains(q)) return num;
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (cursor != null) cursor.close();
+            }
+        }
         return null;
     }
 
     private boolean launchCachedApp(String target) {
-        String pkg = appCache.get(target);
+        String q = target.toLowerCase(Locale.ROOT).trim();
+        String pkg = appCache.get(q);
         if (pkg == null) {
             for (Map.Entry<String, String> entry : appCache.entrySet()) {
-                if (entry.getKey().contains(target)) {
+                if (entry.getKey().contains(q)) {
                     pkg = entry.getValue();
                     break;
                 }
@@ -369,7 +403,7 @@ public class JarvisEngine implements TextToSpeech.OnInitListener {
     }
 
     private void sendWhatsAppMessage(String contactName, String message) {
-        String rawNum = findCachedContact(contactName);
+        String rawNum = findContactNumber(contactName);
         if (rawNum == null) {
             speak(contactName + " contact phone lo dorakaledhu Sir.");
             return;
@@ -411,6 +445,71 @@ public class JarvisEngine implements TextToSpeech.OnInitListener {
         } catch (Exception ignored) {}
     }
 
+    private void executeAiActionOrSpeak(String reply) {
+        String r = reply.trim();
+        if (r.startsWith("[WHATSAPP:") && r.endsWith("]")) {
+            String inner = r.substring(10, r.length() - 1);
+            String[] parts = inner.split("\\|", 2);
+            String contact = parts[0].trim();
+            String msg = parts.length > 1 ? parts[1].trim() : "";
+            sendWhatsAppMessage(contact, msg);
+            return;
+        }
+        if (r.startsWith("[CALL:") && r.endsWith("]")) {
+            makeCall(r.substring(6, r.length() - 1).trim());
+            return;
+        }
+        if (r.startsWith("[OPEN:") && r.endsWith("]")) {
+            String app = r.substring(6, r.length() - 1).trim();
+            if (launchCachedApp(app)) {
+                speak(app + " open chesthunna Sir.");
+            } else {
+                speak(app + " app phone lo dorakaledhu Sir.");
+            }
+            return;
+        }
+        if (r.startsWith("[YOUTUBE:") && r.endsWith("]")) {
+            openYouTubeSearch(r.substring(9, r.length() - 1).trim());
+            return;
+        }
+        if (r.equals("[TORCH:ON]")) {
+            setTorch(true);
+            speak("Flashlight on chesa Sir.");
+            return;
+        }
+        if (r.equals("[TORCH:OFF]")) {
+            setTorch(false);
+            speak("Flashlight off chesa Sir.");
+            return;
+        }
+        if (r.equals("[SCROLL:DOWN]")) {
+            performScroll(true);
+            return;
+        }
+        if (r.equals("[SCROLL:UP]")) {
+            performScroll(false);
+            return;
+        }
+        if (r.equals("[SCREENSHOT]")) {
+            takeScreenshot();
+            return;
+        }
+        if (r.equals("[HOME]")) {
+            runAccessibility(AccessibilityService.GLOBAL_ACTION_HOME, "Home screen ki velthunna Sir.");
+            return;
+        }
+        if (r.equals("[BACK]")) {
+            runAccessibility(AccessibilityService.GLOBAL_ACTION_BACK, "Back velthunna Sir.");
+            return;
+        }
+        if (r.equals("[LOCK]")) {
+            lockPhone();
+            return;
+        }
+
+        speak(r);
+    }
+
     private void askGeminiBrain(String prompt, String apiKey) {
         notifyStatus("CONNECTING TO AI CORE...");
         executor.execute(() -> {
@@ -424,12 +523,27 @@ public class JarvisEngine implements TextToSpeech.OnInitListener {
                 conn.setRequestProperty("x-goog-api-key", apiKey);
                 conn.setDoOutput(true);
 
+                String sysPrompt = "You are J.A.R.V.I.S., an Android phone assistant. "
+                        + "If the user wants to perform a phone action (even in Telugu/Tenglish), reply ONLY with the exact action tag and NO other text:\n"
+                        + "- Send WhatsApp/message: [WHATSAPP:contact_name|message_in_tenglish]\n"
+                        + "- Call someone: [CALL:contact_name]\n"
+                        + "- Open app: [OPEN:app_name]\n"
+                        + "- Play/search YouTube: [YOUTUBE:query]\n"
+                        + "- Torch on/off: [TORCH:ON] or [TORCH:OFF]\n"
+                        + "- Scroll: [SCROLL:DOWN] or [SCROLL:UP]\n"
+                        + "- Screenshot: [SCREENSHOT]\n"
+                        + "- Navigation: [HOME] or [BACK] or [LOCK]\n"
+                        + "Example: 'mummy ki hi ani msg chey' -> [WHATSAPP:mummy|Hi]\n"
+                        + "Example: 'ravi ki call chey' -> [CALL:ravi]\n"
+                        + "If it is NOT a phone action, reply concisely in 1 or 2 sentences in natural Tenglish (Telugu in English letters, no Telugu script), addressing user as Sir.\n"
+                        + "User said: " + prompt;
+
                 JSONObject body = new JSONObject();
                 JSONArray contents = new JSONArray();
                 JSONObject userMsg = new JSONObject();
                 JSONArray parts = new JSONArray();
                 JSONObject textPart = new JSONObject();
-                textPart.put("text", "You are J.A.R.V.I.S., Iron Man's AI assistant. Always reply in natural Tenglish (Telugu language written in English letters, never use Telugu script). Answer concisely in 1 or 2 sentences, addressing the user as Sir. User said: " + prompt);
+                textPart.put("text", sysPrompt);
                 parts.put(textPart);
                 userMsg.put("parts", parts);
                 contents.put(userMsg);
@@ -464,7 +578,7 @@ public class JarvisEngine implements TextToSpeech.OnInitListener {
                         .replace("*", "").trim();
 
                 notifyStatus("SYSTEM ONLINE • TAP CORE TO SPEAK");
-                speak(reply);
+                mainHandler.post(() -> executeAiActionOrSpeak(reply));
             } catch (Exception e) {
                 notifyStatus("SYSTEM ONLINE • TAP CORE TO SPEAK");
                 speak("AI server connect avvaledhu Sir, internet check cheyandi.");
