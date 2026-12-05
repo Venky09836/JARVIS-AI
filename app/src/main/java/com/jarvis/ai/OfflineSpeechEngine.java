@@ -18,6 +18,7 @@ import android.provider.ContactsContract;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -613,10 +614,11 @@ public class OfflineSpeechEngine implements TextToSpeech.OnInitListener {
         });
     }
 
-    public void speak(String text) {
+        public void speak(String text) {
         notifyLog("J.A.R.V.I.S.", text);
         mainHandler.post(() -> {
             if (tts != null) {
+                VoskOfflineService.pauseForTts();
                 tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "jarvis_utt");
             }
         });
@@ -644,6 +646,11 @@ public class OfflineSpeechEngine implements TextToSpeech.OnInitListener {
             tts.setLanguage(new Locale("en", "IN"));
             tts.setPitch(0.95f);
             tts.setSpeechRate(1.12f);
+            tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                @Override public void onStart(String utteranceId) { VoskOfflineService.pauseForTts(); }
+                @Override public void onDone(String utteranceId) { VoskOfflineService.resumeAfterTts(); }
+                @Override public void onError(String utteranceId) { VoskOfflineService.resumeAfterTts(); }
+            });
         }
     }
 }
