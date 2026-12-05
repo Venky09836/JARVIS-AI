@@ -273,4 +273,109 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
         clearLockBtn.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         clearLockBtn.setPadding(dp(12), dp(8), dp(12), dp(8));
         clearLockBtn.setOnClickListener(v -> {
-            JarvisVoicePrint
+            JarvisVoicePrint.INSTANCE.clearVoiceLock(this);
+            Toast.makeText(this, "Voice Lock Removed (Open Mode)", Toast.LENGTH_SHORT).show();
+        });
+        layout.addView(clearLockBtn);
+
+        boolean voskActive = VoskOfflineService.isRunning;
+
+        new AlertDialog.Builder(this)
+                .setTitle("J.A.R.V.I.S. 2.0 Setup")
+                .setView(layout)
+                .setPositiveButton("Save Key", (d, w) -> {
+                    prefs.edit().putString("gemini_api_key", keyInput.getText().toString().trim()).apply();
+                    Toast.makeText(this, "API Key Saved", Toast.LENGTH_SHORT).show();
+                })
+                .setNeutralButton("Enable Accessibility", (d, w) -> {
+                    startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                })
+                .setNegativeButton(voskActive ? "Stop Offline AI" : "Start Offline AI", (d, w) -> {
+                    if (voskActive) {
+                        stopService(new Intent(this, VoskOfflineService.class));
+                    } else {
+                        triggerOfflineVoice();
+                    }
+                })
+                .show();
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        isForeground = false;
+        VoskOfflineService.setUiListener(null);
+        if (engine != null) engine.setListener(null);
+    }
+
+    private class ArcReactorView extends View {
+        private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint dashPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint corePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final ValueAnimator anim;
+        private float angle = 0f;
+        private boolean active = false;
+
+        ArcReactorView(Context ctx) {
+            super(ctx);
+            ringPaint.setStyle(Paint.Style.STROKE);
+            ringPaint.setStrokeWidth(dp(4));
+            ringPaint.setColor(Color.parseColor("#00E5FF"));
+
+            dashPaint.setStyle(Paint.Style.STROKE);
+            dashPaint.setStrokeWidth(dp(6));
+            dashPaint.setColor(Color.parseColor("#8000E5FF"));
+            dashPaint.setPathEffect(new DashPathEffect(new float[]{dp(14), dp(10)}, 0));
+
+            corePaint.setStyle(Paint.Style.FILL);
+            corePaint.setColor(Color.parseColor("#00E5FF"));
+
+            anim = ValueAnimator.ofFloat(0f, 360f);
+            anim.setDuration(5000);
+            anim.setRepeatCount(ValueAnimator.INFINITE);
+            anim.setInterpolator(new LinearInterpolator());
+            anim.addUpdateListener(a -> {
+                angle = (float) a.getAnimatedValue();
+                invalidate();
+            });
+            anim.start();
+        }
+
+        void pauseAnim() { if (anim.isRunning()) anim.pause(); }
+        void resumeAnim() { if (anim.isPaused()) anim.resume(); }
+        void setActive(boolean isActive) {
+            this.active = isActive;
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float cx = getWidth() / 2f, cy = getHeight() / 2f;
+            float r = Math.min(cx, cy) - dp(12);
+
+            c.save();
+            c.rotate(angle, cx, cy);
+            c.drawCircle(cx, cy, r, dashPaint);
+            c.restore();
+
+            c.save();
+            c.rotate(-angle * 1.6f, cx, cy);
+            RectF inner = new RectF(cx - r * 0.72f, cy - r * 0.72f, cx + r * 0.72f, cy + r * 0.72f);
+            ringPaint.setColor(active ? Color.parseColor("#FF1744") : Color.parseColor("#00E5FF"));
+            c.drawArc(inner, 0, 110, false, ringPaint);
+            c.drawArc(inner, 140, 110, false, ringPaint);
+            c.drawArc(inner, 270, 70, false, ringPaint);
+            c.restore();
+
+            float coreR = r * 0.35f;
+            corePaint.setColor(active ? Color.parseColor("#55FF1744") : Color.parseColor("#4400E5FF"));
+            c.drawCircle(cx, cy, coreR + dp(14), corePaint);
+
+            corePaint.setColor(active ? Color.parseColor("#FF1744") : Color.parseColor("#00E5FF"));
+            c.drawCircle(cx, cy, coreR, corePaint);
+
+            corePaint.setColor(Color.WHITE);
+            c.drawCircle(cx, cy, coreR * 0.45f, corePaint);
+        }
+    }
+}
