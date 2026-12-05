@@ -12,11 +12,28 @@ import android.widget.TextView
 
 class JarvisHudDashboard(context: Context) : LinearLayout(context) {
 
-    private val telemetryText: TextView
-    val waveformView: JarvisWaveformView
-    private val modeBadge: TextView
     private val handler = Handler(Looper.getMainLooper())
     private var running = false
+
+    private val telemetryText: TextView = TextView(context).apply {
+        text = JarvisSystemTelemetry.formatHudLine(context)
+        setTextColor(Color.parseColor("#00E5FF"))
+        textSize = 10f
+        typeface = Typeface.MONOSPACE
+        gravity = Gravity.CENTER
+        letterSpacing = 0.08f
+    }
+
+    val waveformView: JarvisWaveformView = JarvisWaveformView(context)
+
+    private val modeBadge: TextView = TextView(context).apply {
+        text = "VOICE LOCK: OPEN"
+        setTextColor(Color.parseColor("#80DEEA"))
+        textSize = 10f
+        typeface = Typeface.MONOSPACE
+        gravity = Gravity.CENTER
+        letterSpacing = 0.12f
+    }
 
     private val refreshTask = object : Runnable {
         override fun run() {
@@ -39,31 +56,14 @@ class JarvisHudDashboard(context: Context) : LinearLayout(context) {
             cornerRadius = dp(14).toFloat()
         }
 
-        telemetryText = TextView(context).apply {
-            text = JarvisSystemTelemetry.formatHudLine(context)
-            setTextColor(Color.parseColor("#00E5FF"))
-            textSize = 10f
-            typeface = Typeface.MONOSPACE
-            gravity = Gravity.CENTER
-            letterSpacing = 0.08f
-        }
         addView(telemetryText, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
-        waveformView = JarvisWaveformView(context)
         val waveLp = LayoutParams(LayoutParams.MATCH_PARENT, dp(34)).apply {
             topMargin = dp(6)
             bottomMargin = dp(4)
         }
         addView(waveformView, waveLp)
 
-        modeBadge = TextView(context).apply {
-            text = "VOICE LOCK: OPEN"
-            setTextColor(Color.parseColor("#80DEEA"))
-            textSize = 10f
-            typeface = Typeface.MONOSPACE
-            gravity = Gravity.CENTER
-            letterSpacing = 0.12f
-        }
         addView(modeBadge, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
 
