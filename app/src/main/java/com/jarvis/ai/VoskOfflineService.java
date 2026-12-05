@@ -101,7 +101,7 @@ public class VoskOfflineService extends Service implements RecognitionListener {
         if (nm != null) nm.createNotificationChannel(ch);
 
         Notification notif = new Notification.Builder(this, chId)
-                .setContentTitle("J.A.R.V.I.S. Offline AI")
+                .setContentTitle("J.A.R.V.I.S. 2.0 Offline AI")
                 .setContentText(status)
                 .setSmallIcon(R.drawable.ic_jarvis_icon)
                 .setOngoing(true)
@@ -211,7 +211,7 @@ public class VoskOfflineService extends Service implements RecognitionListener {
                     voskModel = model;
                     startVoskListening();
                     startForegroundNotif("100% Offline • Say 'Jarvis' anywhere");
-                    mainHandler.post(() -> Toast.makeText(this, "J.A.R.V.I.S. Offline Engine Ready!", Toast.LENGTH_SHORT).show());
+                    mainHandler.post(() -> Toast.makeText(this, "J.A.R.V.I.S. 2.0 Ready!", Toast.LENGTH_SHORT).show());
                 },
                 exception -> {
                     startForegroundNotif("Offline Model Missing");
@@ -296,6 +296,15 @@ public class VoskOfflineService extends Service implements RecognitionListener {
         if (cmd.equalsIgnoreCase(lastHandledCmd) && (now - lastCmdTime) < 1500) return;
         lastHandledCmd = cmd;
         lastCmdTime = now;
+
+        // Instant Kotlin FastBrain + HandsFree + Macros (<10ms)
+        String fastReply = JarvisCommandRouter.INSTANCE.handleFastCommand(this, cmd);
+        if (fastReply != null) {
+            engine.speak(fastReply);
+            return;
+        }
+
+        // Fallback to full engine (Apps, Calls, Torch, Gemini AI)
         engine.processCommand(cmd);
     }
 
