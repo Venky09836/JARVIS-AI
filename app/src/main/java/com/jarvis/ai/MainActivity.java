@@ -49,10 +49,10 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = getSharedPreferences("jarvis_prefs", MODE_PRIVATE);
-        getWindow().setStatusBarColor(Color.parseColor("#040810"));
-        getWindow().setNavigationBarColor(Color.parseColor("#040810"));
+        getWindow().setStatusBarColor(Color.parseColor("#020408"));
+        getWindow().setNavigationBarColor(Color.parseColor("#020408"));
 
-        buildHudUi();
+        buildCyberHudUi();
         engine = OfflineSpeechEngine.getInstance(this);
         engine.setListener(this);
         initSpeechRecognizer();
@@ -63,6 +63,7 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
     protected void onResume() {
         super.onResume();
         isForeground = true;
+        VoskOfflineService.pauseVosk();
         ContinuousAudioSentinel.pauseSentinel();
         WakeWordSentinelService.pauseSentinel();
         JarvisBackgroundService.pauseListening();
@@ -80,9 +81,7 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
             reactorView.setActive(false);
         }
         if (reactorView != null) reactorView.pauseAnim();
-        ContinuousAudioSentinel.resumeSentinel();
-        WakeWordSentinelService.resumeSentinel();
-        JarvisBackgroundService.resumeListening();
+        VoskOfflineService.resumeVosk();
     }
 
     @Override
@@ -106,10 +105,10 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
         return Math.round(v * getResources().getDisplayMetrics().density);
     }
 
-    private void buildHudUi() {
+    private void buildCyberHudUi() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.parseColor("#040810"));
+        root.setBackgroundResource(R.drawable.jarvis_hud_bg);
         root.setPadding(dp(20), dp(36), dp(20), dp(24));
         root.setGravity(Gravity.CENTER_HORIZONTAL);
 
@@ -118,10 +117,10 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
         topBar.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView title = new TextView(this);
-        title.setText("J.A.R.V.I.S.");
+        title.setText("J.A.R.V.I.S. // OS");
         title.setTextColor(Color.parseColor("#00E5FF"));
-        title.setTextSize(22);
-        title.setLetterSpacing(0.25f);
+        title.setTextSize(20);
+        title.setLetterSpacing(0.22f);
         title.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         topBar.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -131,7 +130,7 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
         settingsBtn.setTextSize(13);
         settingsBtn.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         settingsBtn.setPadding(dp(14), dp(8), dp(14), dp(8));
-        settingsBtn.setBackground(hudBox("#1500E5FF", "#6600E5FF", dp(16)));
+        settingsBtn.setBackground(hudBox("#1800E5FF", "#8800E5FF", dp(16)));
         settingsBtn.setOnClickListener(v -> showSetupDialog());
         topBar.addView(settingsBtn);
 
@@ -140,14 +139,14 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
 
         reactorView = new ArcReactorView(this);
         reactorView.setOnClickListener(v -> toggleListening());
-        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(dp(230), dp(230));
-        rLp.setMargins(0, dp(24), 0, dp(16));
+        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(dp(236), dp(236));
+        rLp.setMargins(0, dp(22), 0, dp(14));
         root.addView(reactorView, rLp);
 
         statusText = new TextView(this);
-        statusText.setText("SYSTEM ONLINE • TAP CORE TO SPEAK");
+        statusText.setText("OFFLINE NEURAL CORE READY • TAP TO SPEAK");
         statusText.setTextColor(Color.parseColor("#80DEEA"));
-        statusText.setTextSize(12);
+        statusText.setTextSize(11);
         statusText.setLetterSpacing(0.12f);
         statusText.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         statusText.setGravity(Gravity.CENTER);
@@ -158,7 +157,7 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
         logScroll.setPadding(dp(16), dp(14), dp(16), dp(14));
 
         logText = new TextView(this);
-        logText.setText("J.A.R.V.I.S.: Raw Audio Sentinel & Voice Lock ready, Sir.\n");
+        logText.setText("J.A.R.V.I.S.: 100% Offline Vosk Neural Engine loaded, Sir.\n");
         logText.setTextColor(Color.parseColor("#E0F7FA"));
         logText.setTextSize(14);
         logText.setTypeface(Typeface.SANS_SERIF);
@@ -167,17 +166,17 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
 
         LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
-        sLp.setMargins(0, dp(20), 0, dp(18));
+        sLp.setMargins(0, dp(18), 0, dp(18));
         root.addView(logScroll, sLp);
 
         TextView micBtn = new TextView(this);
         micBtn.setText("ACTIVATE VOICE COMMAND");
-        micBtn.setTextColor(Color.parseColor("#040810"));
+        micBtn.setTextColor(Color.parseColor("#020408"));
         micBtn.setTextSize(15);
         micBtn.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         micBtn.setGravity(Gravity.CENTER);
         micBtn.setPadding(dp(20), dp(16), dp(20), dp(16));
-        micBtn.setBackground(hudBox("#00E5FF", "#80FFFFFF", dp(26)));
+        micBtn.setBackgroundResource(R.drawable.jarvis_btn_cyber);
         micBtn.setOnClickListener(v -> toggleListening());
         root.addView(micBtn, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -207,26 +206,6 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
         if (!needed.isEmpty()) {
             requestPermissions(needed.toArray(new String[0]), 101);
         }
-    }
-
-    private void startVoiceCaptureEnrollment() {
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            requestNeededPermissions();
-            return;
-        }
-        ContinuousAudioSentinel.pauseSentinel();
-        statusText.setText("SPEAK 'JARVIS' FOR 2.5s TO SAVE VOICE...");
-        Toast.makeText(this, "Say 'Jarvis' clearly now...", Toast.LENGTH_SHORT).show();
-
-        VoiceEnrollmentStore.captureAndSaveVoice(this, (success, avgRms, msg) -> runOnUiThread(() -> {
-            if (success) {
-                statusText.setText("VOICE LOCK ACTIVE • SYSTEM ONLINE");
-                engine.speak("Voice signature saved, Sir.");
-            } else {
-                statusText.setText("VOICE ENROLL FAILED • TRY AGAIN");
-                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
-            }
-        }));
     }
 
     private void initSpeechRecognizer() {
@@ -260,7 +239,7 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
                 if (matches != null && !matches.isEmpty()) {
                     engine.processCommand(matches.get(0));
                 }
-                statusText.setText("SYSTEM ONLINE • TAP CORE TO SPEAK");
+                statusText.setText("OFFLINE NEURAL CORE READY • TAP TO SPEAK");
             }
             @Override public void onPartialResults(Bundle partialResults) {}
             @Override public void onEvent(int eventType, Bundle params) {}
@@ -272,18 +251,17 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
             requestNeededPermissions();
             return;
         }
-        ContinuousAudioSentinel.pauseSentinel();
-        WakeWordSentinelService.pauseSentinel();
-        JarvisBackgroundService.pauseListening();
+        VoskOfflineService.pauseVosk();
         if (isListening) {
             speechRecognizer.stopListening();
             isListening = false;
             reactorView.setActive(false);
-            statusText.setText("SYSTEM ONLINE • TAP CORE TO SPEAK");
+            statusText.setText("OFFLINE NEURAL CORE READY • TAP TO SPEAK");
         } else {
             Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US");
+            intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
             speechRecognizer.startListening(intent);
         }
     }
@@ -298,30 +276,10 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
         keyInput.setText(prefs.getString("gemini_api_key", ""));
         layout.addView(keyInput);
 
-        TextView enrollBtn = new TextView(this);
-        boolean locked = prefs.getBoolean("voice_lock_enabled", false);
-        enrollBtn.setText(locked ? "Voice Lock: ON (Tap to Re-Save Voice)" : "Save My Voice (Voice Lock)");
-        enrollBtn.setTextColor(Color.parseColor("#00838F"));
-        enrollBtn.setPadding(0, dp(14), 0, dp(6));
-        enrollBtn.setOnClickListener(v -> startVoiceCaptureEnrollment());
-        layout.addView(enrollBtn);
-
-        if (locked) {
-            TextView clearBtn = new TextView(this);
-            clearBtn.setText("Clear Saved Voice Lock");
-            clearBtn.setTextColor(Color.parseColor("#C62828"));
-            clearBtn.setPadding(0, dp(6), 0, dp(6));
-            clearBtn.setOnClickListener(v -> {
-                VoiceEnrollmentStore.clearVoiceLock(this);
-                Toast.makeText(this, "Voice Lock Cleared", Toast.LENGTH_SHORT).show();
-            });
-            layout.addView(clearBtn);
-        }
-
-        boolean sentinelActive = ContinuousAudioSentinel.isRunning;
+        boolean voskActive = VoskOfflineService.isRunning;
 
         new AlertDialog.Builder(this)
-                .setTitle("J.A.R.V.I.S. Setup")
+                .setTitle("J.A.R.V.I.S. Neural Setup")
                 .setView(layout)
                 .setPositiveButton("Save Key", (d, w) -> {
                     prefs.edit().putString("gemini_api_key", keyInput.getText().toString().trim()).apply();
@@ -330,15 +288,17 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
                 .setNeutralButton("Enable Accessibility", (d, w) -> {
                     startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
                 })
-                .setNegativeButton(sentinelActive ? "Stop Sentinel" : "Start Sentinel", (d, w) -> {
-                    if (sentinelActive) {
-                        stopService(new Intent(this, ContinuousAudioSentinel.class));
+                .setNegativeButton(voskActive ? "Stop Offline AI" : "Start Offline AI", (d, w) -> {
+                    if (voskActive) {
+                        stopService(new Intent(this, VoskOfflineService.class));
                     } else if (!Settings.canDrawOverlays(this)) {
                         Toast.makeText(this, "Allow 'Display over other apps' for J.A.R.V.I.S.", Toast.LENGTH_LONG).show();
                         startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
                     } else {
-                        startForegroundService(new Intent(this, ContinuousAudioSentinel.class));
-                        Toast.makeText(this, "J.A.R.V.I.S. Raw Audio Sentinel Started!", Toast.LENGTH_SHORT).show();
+                        stopService(new Intent(this, ContinuousAudioSentinel.class));
+                        stopService(new Intent(this, WakeWordSentinelService.class));
+                        startForegroundService(new Intent(this, VoskOfflineService.class));
+                        Toast.makeText(this, "Starting 100% Offline Neural AI...", Toast.LENGTH_SHORT).show();
                     }
                 })
                 .show();
@@ -376,7 +336,7 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
             corePaint.setColor(Color.parseColor("#00E5FF"));
 
             anim = ValueAnimator.ofFloat(0f, 360f);
-            anim.setDuration(6000);
+            anim.setDuration(5000);
             anim.setRepeatCount(ValueAnimator.INFINITE);
             anim.setInterpolator(new LinearInterpolator());
             anim.addUpdateListener(a -> {
@@ -386,20 +346,13 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
             anim.start();
         }
 
-        void pauseAnim() {
-            if (anim.isRunning()) anim.pause();
-        }
-
-        void resumeAnim() {
-            if (anim.isPaused()) anim.resume();
-        }
-
+        void pauseAnim() { if (anim.isRunning()) anim.pause(); }
+        void resumeAnim() { if (anim.isPaused()) anim.resume(); }
         void setActive(boolean isActive) {
             this.active = isActive;
             if (!isActive) this.pulse = 0f;
             invalidate();
         }
-
         void setPulse(float p) {
             this.pulse = Math.min(1.5f, p);
             invalidate();
@@ -416,19 +369,19 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
             c.restore();
 
             c.save();
-            c.rotate(-angle * 1.5f, cx, cy);
+            c.rotate(-angle * 1.6f, cx, cy);
             RectF inner = new RectF(cx - r * 0.72f, cy - r * 0.72f, cx + r * 0.72f, cy + r * 0.72f);
-            ringPaint.setColor(active ? Color.parseColor("#FF4081") : Color.parseColor("#00E5FF"));
+            ringPaint.setColor(active ? Color.parseColor("#FF1744") : Color.parseColor("#00E5FF"));
             c.drawArc(inner, 0, 110, false, ringPaint);
             c.drawArc(inner, 140, 110, false, ringPaint);
             c.drawArc(inner, 270, 70, false, ringPaint);
             c.restore();
 
             float coreR = r * 0.35f + (active ? dp(6) * pulse : 0);
-            corePaint.setColor(active ? Color.parseColor("#55FF4081") : Color.parseColor("#4400E5FF"));
-            c.drawCircle(cx, cy, coreR + dp(12), corePaint);
+            corePaint.setColor(active ? Color.parseColor("#55FF1744") : Color.parseColor("#4400E5FF"));
+            c.drawCircle(cx, cy, coreR + dp(14), corePaint);
 
-            corePaint.setColor(active ? Color.parseColor("#FF4081") : Color.parseColor("#00E5FF"));
+            corePaint.setColor(active ? Color.parseColor("#FF1744") : Color.parseColor("#00E5FF"));
             c.drawCircle(cx, cy, coreR, corePaint);
 
             corePaint.setColor(Color.WHITE);
