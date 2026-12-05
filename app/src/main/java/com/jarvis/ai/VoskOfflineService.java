@@ -30,8 +30,14 @@ import java.util.Locale;
 
 public class VoskOfflineService extends Service implements RecognitionListener {
 
+    public interface UiStateListener {
+        void onVoskActiveChanged(boolean active);
+        void onVoskPartial(String text);
+    }
+
     public static boolean isRunning = false;
     private static VoskOfflineService instance;
+    private static UiStateListener uiListener;
 
     private Model voskModel;
     private SpeechService speechService;
@@ -44,16 +50,13 @@ public class VoskOfflineService extends Service implements RecognitionListener {
     private String lastHandledCmd = "";
     private long lastCmdTime = 0L;
 
-    public static void pauseVosk() {
-        if (instance != null && instance.speechService != null) {
-            instance.speechService.setPause(true);
-            instance.setBubbleActive(false);
-        }
+    public static void setUiListener(UiStateListener listener) {
+        uiListener = listener;
     }
 
-    public static void resumeVosk() {
-        if (instance != null && instance.speechService != null && !MainActivity.isForeground) {
-            instance.speechService.setPause(false);
+    public static void activateFromUi() {
+        if (instance != null) {
+            instance.activateWindow();
         }
     }
 
@@ -99,6 +102,9 @@ public class VoskOfflineService extends Service implements RecognitionListener {
                 hudBubble.setText(active ? "LIVE" : "J.A.");
                 hudBubble.setTextColor(Color.parseColor(active ? "#FFFFFF" : "#00E5FF"));
                 hudBubble.setBackgroundResource(active ? R.drawable.jarvis_bubble_active : R.drawable.jarvis_bubble_bg);
+            }
+            if (uiListener != null) {
+                uiListener.onVoskActiveChanged(active);
             }
         });
     }
@@ -200,12 +206,25 @@ public class VoskOfflineService extends Service implements RecognitionListener {
             Recognizer rec = new Recognizer(voskModel, 16000.0f);
             speechService = new SpeechService(rec, 16000.0f);
             speechService.startListening(this);
-            if (MainActivity.isForeground) {
-                speechService.setPause(true);
-            }
         } catch (Exception e) {
             mainHandler.post(() -> Toast.makeText(this, "Mic start error: " + e.getMessage(), Toast.LENGTH_SHORT).show());
         }
+    }
+
+    private boolean isWakeWord(String s) {
+        return s.contains("jarvis") || s.contains("jervis") || s.contains("jarvish") || s.contains("travis");
+    }
+
+    private String stripWakeWord(String text) {
+        String lower = text.toLowerCase(Locale.ROOT);
+        String[] wakes = {"jarvish", "jarvis", "jervis", "travis"};
+        for (String w : wakes) {
+            int idx = lower.indexOf(w);
+            if (idx >= 0) {
+                return text.substring(idx + w.length()).trim();
+            }
+        }
+        return text.trim();
     }
 
     @Override
@@ -213,8 +232,15 @@ public class VoskOfflineService extends Service implements RecognitionListener {
         if (engine.isSpeaking()) return;
         try {
             String partial = new JSONObject(hypothesis).optString("partial", "").toLowerCase(Locale.ROOT).trim();
-            if (partial.contains("jarvis")) {
-                activateWindow();
+            if (!partial.isEmpty()) {
+                if (uiListener != null) {
+                    mainHandler.post(() -> {
+                        if (uiListener != null) uiListener.onVoskPartial(partial);
+                    });
+                }
+                if (isWakeWord(partial)) {
+                    activateWindow();
+                }
             }
         } catch (Exception ignored) {}
     }
@@ -227,13 +253,12 @@ public class VoskOfflineService extends Service implements RecognitionListener {
             if (text.isEmpty()) return;
 
             String lower = text.toLowerCase(Locale.ROOT);
-            boolean hasWake = lower.contains("jarvis");
+            boolean hasWake = isWakeWord(lower);
             boolean active = System.currentTimeMillis() < activeUntil;
 
             if (hasWake) {
                 activateWindow();
-                int idx = lower.indexOf("jarvis");
-                String cmd = text.substring(idx + 6).trim();
+                String cmd = stripWakeWord(text);
                 if (!cmd.isEmpty()) {
                     dispatchCommand(cmd);
                 }
