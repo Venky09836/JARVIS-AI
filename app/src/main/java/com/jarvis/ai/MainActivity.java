@@ -18,9 +18,6 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
-import android.speech.RecognitionListener;
-import android.speech.RecognizerIntent;
-import android.speech.SpeechRecognizer;
 import android.view.Gravity;
 import android.view.View;
 import android.view.animation.LinearInterpolator;
@@ -33,16 +30,14 @@ import android.widget.Toast;
 import java.util.ArrayList;
 import java.util.List;
 
-public class MainActivity extends Activity implements OfflineSpeechEngine.EngineListener {
+public class MainActivity extends Activity implements OfflineSpeechEngine.EngineListener, VoskOfflineService.UiStateListener {
 
     public static boolean isForeground = false;
-    private SpeechRecognizer speechRecognizer;
     private OfflineSpeechEngine engine;
     private ArcReactorView reactorView;
     private TextView statusText;
     private TextView logText;
     private ScrollView logScroll;
-    private boolean isListening = false;
     private SharedPreferences prefs;
 
     @Override
@@ -55,7 +50,6 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
         buildCyberHudUi();
         engine = OfflineSpeechEngine.getInstance(this);
         engine.setListener(this);
-        initSpeechRecognizer();
         requestNeededPermissions();
     }
 
@@ -63,10 +57,10 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
     protected void onResume() {
         super.onResume();
         isForeground = true;
-        VoskOfflineService.pauseVosk();
         ContinuousAudioSentinel.pauseSentinel();
         WakeWordSentinelService.pauseSentinel();
         JarvisBackgroundService.pauseListening();
+        VoskOfflineService.setUiListener(this);
         if (reactorView != null) reactorView.resumeAnim();
         if (engine != null) engine.setListener(this);
     }
@@ -75,13 +69,8 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
     protected void onPause() {
         super.onPause();
         isForeground = false;
-        if (isListening && speechRecognizer != null) {
-            speechRecognizer.cancel();
-            isListening = false;
-            reactorView.setActive(false);
-        }
+        VoskOfflineService.setUiListener(null);
         if (reactorView != null) reactorView.pauseAnim();
-        VoskOfflineService.resumeVosk();
     }
 
     @Override
@@ -99,6 +88,17 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
     @Override
     public void onStatus(String status) {
         statusText.setText(status);
+    }
+
+    @Override
+    public void onVoskActiveChanged(boolean active) {
+        reactorView.setActive(active);
+        statusText.setText(active ? "LIVE • SPEAK COMMAND NOW, SIR" : "OFFLINE NEURAL CORE READY • SAY 'JARVIS'");
+    }
+
+    @Override
+    public void onVoskPartial(String text) {
+        statusText.setText("HEARING: " + text.toUpperCase());
     }
 
     private int dp(int v) {
@@ -138,7 +138,7 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         reactorView = new ArcReactorView(this);
-        reactorView.setOnClickListener(v -> toggleListening());
+        reactorView.setOnClickListener(v -> triggerOfflineVoice());
         LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(dp(236), dp(236));
         rLp.setMargins(0, dp(22), 0, dp(14));
         root.addView(reactorView, rLp);
@@ -157,7 +157,7 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
         logScroll.setPadding(dp(16), dp(14), dp(16), dp(14));
 
         logText = new TextView(this);
-        logText.setText("J.A.R.V.I.S.: 100% Offline Vosk Neural Engine loaded, Sir.\n");
+        logText.setText("J.A.R.V.I.S.: 100% Offline Vosk Neural Engine ready, Sir.\n");
         logText.setTextColor(Color.parseColor("#E0F7FA"));
         logText.setTextSize(14);
         logText.setTypeface(Typeface.SANS_SERIF);
@@ -177,7 +177,7 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
         micBtn.setGravity(Gravity.CENTER);
         micBtn.setPadding(dp(20), dp(16), dp(20), dp(16));
         micBtn.setBackgroundResource(R.drawable.jarvis_btn_cyber);
-        micBtn.setOnClickListener(v -> toggleListening());
+        micBtn.setOnClickListener(v -> triggerOfflineVoice());
         root.addView(micBtn, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
@@ -208,61 +208,23 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
         }
     }
 
-    private void initSpeechRecognizer() {
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) return;
-        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this);
-        speechRecognizer.setRecognitionListener(new RecognitionListener() {
-            @Override public void onReadyForSpeech(Bundle params) {
-                isListening = true;
-                reactorView.setActive(true);
-                statusText.setText("LISTENING, SIR...");
-            }
-            @Override public void onBeginningOfSpeech() {}
-            @Override public void onRmsChanged(float rmsdB) {
-                reactorView.setPulse(Math.max(0f, rmsdB / 10f));
-            }
-            @Override public void onBufferReceived(byte[] buffer) {}
-            @Override public void onEndOfSpeech() {
-                isListening = false;
-                reactorView.setActive(false);
-                statusText.setText("PROCESSING...");
-            }
-            @Override public void onError(int error) {
-                isListening = false;
-                reactorView.setActive(false);
-                statusText.setText("STANDBY (ERR " + error + ") • TAP TO SPEAK");
-            }
-            @Override public void onResults(Bundle results) {
-                isListening = false;
-                reactorView.setActive(false);
-                ArrayList<String> matches = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                if (matches != null && !matches.isEmpty()) {
-                    engine.processCommand(matches.get(0));
-                }
-                statusText.setText("OFFLINE NEURAL CORE READY • TAP TO SPEAK");
-            }
-            @Override public void onPartialResults(Bundle partialResults) {}
-            @Override public void onEvent(int eventType, Bundle params) {}
-        });
-    }
-
-    private void toggleListening() {
+    private void triggerOfflineVoice() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestNeededPermissions();
             return;
         }
-        VoskOfflineService.pauseVosk();
-        if (isListening) {
-            speechRecognizer.stopListening();
-            isListening = false;
-            reactorView.setActive(false);
-            statusText.setText("OFFLINE NEURAL CORE READY • TAP TO SPEAK");
+        if (!VoskOfflineService.isRunning) {
+            if (!Settings.canDrawOverlays(this)) {
+                Toast.makeText(this, "Allow 'Display over other apps' first", Toast.LENGTH_LONG).show();
+                startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
+                return;
+            }
+            stopService(new Intent(this, ContinuousAudioSentinel.class));
+            stopService(new Intent(this, WakeWordSentinelService.class));
+            startForegroundService(new Intent(this, VoskOfflineService.class));
+            statusText.setText("STARTING OFFLINE ENGINE... WAIT 2 SEC");
         } else {
-            Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-            intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US");
-            intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
-            speechRecognizer.startListening(intent);
+            VoskOfflineService.activateFromUi();
         }
     }
 
@@ -291,14 +253,8 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
                 .setNegativeButton(voskActive ? "Stop Offline AI" : "Start Offline AI", (d, w) -> {
                     if (voskActive) {
                         stopService(new Intent(this, VoskOfflineService.class));
-                    } else if (!Settings.canDrawOverlays(this)) {
-                        Toast.makeText(this, "Allow 'Display over other apps' for J.A.R.V.I.S.", Toast.LENGTH_LONG).show();
-                        startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
                     } else {
-                        stopService(new Intent(this, ContinuousAudioSentinel.class));
-                        stopService(new Intent(this, WakeWordSentinelService.class));
-                        startForegroundService(new Intent(this, VoskOfflineService.class));
-                        Toast.makeText(this, "Starting 100% Offline Neural AI...", Toast.LENGTH_SHORT).show();
+                        triggerOfflineVoice();
                     }
                 })
                 .show();
@@ -308,8 +264,8 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
     protected void onDestroy() {
         super.onDestroy();
         isForeground = false;
+        VoskOfflineService.setUiListener(null);
         if (engine != null) engine.setListener(null);
-        if (speechRecognizer != null) speechRecognizer.destroy();
     }
 
     private class ArcReactorView extends View {
@@ -318,7 +274,6 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
         private final Paint corePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final ValueAnimator anim;
         private float angle = 0f;
-        private float pulse = 0f;
         private boolean active = false;
 
         ArcReactorView(Context ctx) {
@@ -350,11 +305,6 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
         void resumeAnim() { if (anim.isPaused()) anim.resume(); }
         void setActive(boolean isActive) {
             this.active = isActive;
-            if (!isActive) this.pulse = 0f;
-            invalidate();
-        }
-        void setPulse(float p) {
-            this.pulse = Math.min(1.5f, p);
             invalidate();
         }
 
@@ -377,7 +327,7 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
             c.drawArc(inner, 270, 70, false, ringPaint);
             c.restore();
 
-            float coreR = r * 0.35f + (active ? dp(6) * pulse : 0);
+            float coreR = r * 0.35f;
             corePaint.setColor(active ? Color.parseColor("#55FF1744") : Color.parseColor("#4400E5FF"));
             c.drawCircle(cx, cy, coreR + dp(14), corePaint);
 
