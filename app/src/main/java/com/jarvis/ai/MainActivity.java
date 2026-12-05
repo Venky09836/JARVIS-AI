@@ -35,6 +35,7 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
     public static boolean isForeground = false;
     private OfflineSpeechEngine engine;
     private ArcReactorView reactorView;
+    private JarvisHudDashboard hudDashboard;
     private TextView statusText;
     private TextView logText;
     private ScrollView logScroll;
@@ -62,6 +63,7 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
         JarvisBackgroundService.pauseListening();
         VoskOfflineService.setUiListener(this);
         if (reactorView != null) reactorView.resumeAnim();
+        if (hudDashboard != null) hudDashboard.startUpdates();
         if (engine != null) engine.setListener(this);
     }
 
@@ -71,6 +73,7 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
         isForeground = false;
         VoskOfflineService.setUiListener(null);
         if (reactorView != null) reactorView.pauseAnim();
+        if (hudDashboard != null) hudDashboard.stopUpdates();
     }
 
     @Override
@@ -93,6 +96,7 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
     @Override
     public void onVoskActiveChanged(boolean active) {
         reactorView.setActive(active);
+        if (hudDashboard != null) hudDashboard.setLive(active);
         statusText.setText(active ? "LIVE • SPEAK COMMAND NOW, SIR" : "OFFLINE NEURAL CORE READY • SAY 'JARVIS'");
     }
 
@@ -109,7 +113,7 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundResource(R.drawable.jarvis_hud_bg);
-        root.setPadding(dp(20), dp(36), dp(20), dp(24));
+        root.setPadding(dp(20), dp(30), dp(20), dp(20));
         root.setGravity(Gravity.CENTER_HORIZONTAL);
 
         LinearLayout topBar = new LinearLayout(this);
@@ -117,10 +121,10 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
         topBar.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView title = new TextView(this);
-        title.setText("J.A.R.V.I.S. // OS");
+        title.setText("J.A.R.V.I.S. // 2.0");
         title.setTextColor(Color.parseColor("#00E5FF"));
-        title.setTextSize(20);
-        title.setLetterSpacing(0.22f);
+        title.setTextSize(19);
+        title.setLetterSpacing(0.20f);
         title.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         topBar.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -137,10 +141,17 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
         root.addView(topBar, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
+        // Futuristic Telemetry + Live Audio Waveform Dashboard
+        hudDashboard = new JarvisHudDashboard(this);
+        LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        hLp.setMargins(0, dp(12), 0, dp(4));
+        root.addView(hudDashboard, hLp);
+
         reactorView = new ArcReactorView(this);
         reactorView.setOnClickListener(v -> triggerOfflineVoice());
-        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(dp(236), dp(236));
-        rLp.setMargins(0, dp(22), 0, dp(14));
+        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(dp(200), dp(200));
+        rLp.setMargins(0, dp(10), 0, dp(8));
         root.addView(reactorView, rLp);
 
         statusText = new TextView(this);
@@ -154,10 +165,10 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
 
         logScroll = new ScrollView(this);
         logScroll.setBackgroundResource(R.drawable.hud_panel_frame);
-        logScroll.setPadding(dp(16), dp(14), dp(16), dp(14));
+        logScroll.setPadding(dp(16), dp(12), dp(16), dp(12));
 
         logText = new TextView(this);
-        logText.setText("J.A.R.V.I.S.: 100% Offline Vosk Neural Engine ready, Sir.\n");
+        logText.setText("J.A.R.V.I.S.: 2.0 Kotlin Neural Core & Offline Engine online, Sir.\n");
         logText.setTextColor(Color.parseColor("#E0F7FA"));
         logText.setTextSize(14);
         logText.setTypeface(Typeface.SANS_SERIF);
@@ -166,7 +177,7 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
 
         LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f);
-        sLp.setMargins(0, dp(18), 0, dp(18));
+        sLp.setMargins(0, dp(14), 0, dp(14));
         root.addView(logScroll, sLp);
 
         TextView micBtn = new TextView(this);
@@ -241,7 +252,7 @@ public class MainActivity extends Activity implements OfflineSpeechEngine.Engine
         boolean voskActive = VoskOfflineService.isRunning;
 
         new AlertDialog.Builder(this)
-                .setTitle("J.A.R.V.I.S. Neural Setup")
+                .setTitle("J.A.R.V.I.S. 2.0 Setup")
                 .setView(layout)
                 .setPositiveButton("Save Key", (d, w) -> {
                     prefs.edit().putString("gemini_api_key", keyInput.getText().toString().trim()).apply();
