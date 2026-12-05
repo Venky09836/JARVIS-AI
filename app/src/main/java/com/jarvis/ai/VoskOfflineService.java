@@ -47,6 +47,7 @@ public class VoskOfflineService extends Service implements RecognitionListener {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private long activeUntil = 0L;
+    private long ignoreUntil = 0L;
     private String lastHandledCmd = "";
     private long lastCmdTime = 0L;
 
@@ -57,6 +58,27 @@ public class VoskOfflineService extends Service implements RecognitionListener {
     public static void activateFromUi() {
         if (instance != null) {
             instance.activateWindow();
+        }
+    }
+
+    public static void pauseForTts() {
+        if (instance != null) {
+            instance.ignoreUntil = System.currentTimeMillis() + 30000L;
+            if (instance.speechService != null) {
+                instance.speechService.setPause(true);
+            }
+        }
+    }
+
+    public static void resumeAfterTts() {
+        if (instance != null) {
+            instance.mainHandler.postDelayed(() -> {
+                if (instance != null && instance.speechService != null) {
+                    instance.speechService.reset();
+                    instance.ignoreUntil = System.currentTimeMillis() + 500L;
+                    instance.speechService.setPause(false);
+                }
+            }, 700);
         }
     }
 
@@ -229,7 +251,7 @@ public class VoskOfflineService extends Service implements RecognitionListener {
 
     @Override
     public void onPartialResult(String hypothesis) {
-        if (engine.isSpeaking()) return;
+        if (engine.isSpeaking() || System.currentTimeMillis() < ignoreUntil) return;
         try {
             String partial = new JSONObject(hypothesis).optString("partial", "").toLowerCase(Locale.ROOT).trim();
             if (!partial.isEmpty()) {
@@ -247,7 +269,7 @@ public class VoskOfflineService extends Service implements RecognitionListener {
 
     @Override
     public void onResult(String hypothesis) {
-        if (engine.isSpeaking()) return;
+        if (engine.isSpeaking() || System.currentTimeMillis() < ignoreUntil) return;
         try {
             String text = new JSONObject(hypothesis).optString("text", "").trim();
             if (text.isEmpty()) return;
